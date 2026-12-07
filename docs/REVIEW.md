@@ -19,7 +19,7 @@ The pipeline never stops to wait for a person. When it is unsure, it carries on 
 
 Agents can review through MCP too: `list_review_items` and `decide_review_item` (scope `corrections:review`, the reviewer is the caller's name). See [MCP.md](MCP.md).
 
-The DAG viewer has a **review queue** node (pending / decided / all items, and an *Apply decisions* button).
+**From a web page:** in the DAG viewer (`python -m src.dag_viewer --local`), click the **review queue** node. Its Review panel lists the items, shows each with its record (or both records of a pair), and has Accept / Reject / Edit, Same person / Different people, Reopen and notes, plus *Apply decisions*. It runs the same code as these commands ([DAG_VIEWER.md](DAG_VIEWER.md#reviewing)).
 
 ## What goes into the queue
 

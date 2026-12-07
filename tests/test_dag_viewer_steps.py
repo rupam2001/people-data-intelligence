@@ -68,6 +68,224 @@ def test_a_failing_step_says_why(viewer, pipeline, monkeypatch):
     assert j["state"] == "failed" and any("matcher file is corrupt" in line for line in j["log"])
 
 
+# "New dataset…": a folder the viewer hasn't seen -> crawl -> ... -> export, like python run.py --input <folder>
+def test_add_a_new_dataset_from_its_folder(viewer, pipeline, tmp_path):
+    import shutil
+    folder = tmp_path / "new_delivery"
+    shutil.copytree(pipeline.input, folder)
+    j = viewer.add_dataset(str(folder), approve=True, run_all=True)
+    assert j["dataset"] == "new_delivery" and j["steps"][0] == "crawl" and j["steps"][-1] == "export"
+    assert set(j["providers"]) == {"provider_a", "provider_b", "provider_c"}
+    j = wait(viewer, seconds=300)
+    assert j["state"] == "done", j["log"][-15:]
+    assert "new_delivery" in viewer.datasets()
+    assert (viewer.export_dir / "new_delivery" / "matches.csv").exists()
+    assert viewer.input_folder("new_delivery") == str(folder.resolve())   # later single steps find the folder
+    with pytest.raises(HTTPException) as e:                                 # already there: pick it in the list
+        viewer.add_dataset(str(folder))
+    assert e.value.status_code == 409
+    viewer.delete("new_delivery", confirm="new_delivery")
+
+
+def test_add_dataset_crawl_only(viewer, pipeline, tmp_path):
+    import shutil
+    folder = tmp_path / "crawl_only"
+    shutil.copytree(pipeline.input, folder)
+    j = viewer.add_dataset(str(folder), approve=True, run_all=False)
+    assert j["steps"] == ["crawl"]
+    assert wait(viewer)["state"] == "done" and "crawl_only" in viewer.datasets()
+    viewer.delete("crawl_only", confirm="crawl_only")
+
+
+@pytest.mark.parametrize("make, message", [
+    (lambda p: str(p / "missing"), "not a folder"),
+    (lambda p: str(p), "no provider files"),
+    (lambda p: "", "give the folder"),
+])
+def test_add_dataset_explains_a_wrong_folder(viewer, tmp_path, make, message):
+    (tmp_path / "notes.txt").write_text("not data")
+    with pytest.raises(HTTPException) as e:
+        viewer.add_dataset(make(tmp_path))
+    assert e.value.status_code == 400 and message in e.value.detail
+
+
+def test_add_dataset_rejects_a_name_unsafe_as_a_dataset(viewer, tmp_path):
+    folder = tmp_path / "my delivery"
+    folder.mkdir()
+    (folder / "provider_a.jsonl").write_text('{"record_id": "1"}\n')
+    with pytest.raises(HTTPException) as e:
+        viewer.add_dataset(str(folder))
+    assert e.value.status_code == 400 and "letters, digits" in e.value.detail
+
+
+def test_viewer_opens_on_a_brand_new_database(tmp_path):
+    """a fresh clone opens the viewer before any run: no tables yet. it creates them instead of a 500"""
+    import pgserver
+
+    from src.dag_viewer import Viewer
+    srv = pgserver.get_server(tmp_path / "pg", cleanup_mode="delete")
+    try:
+        uri = srv.get_uri()
+        cfg = {"metadata": {"type": "postgres", "url": uri}, "destination": {"type": "postgres", "url": uri,
+               "schema": "serving"}, "staging": {"type": "local", "local_dir": str(tmp_path / "stage")}}
+        v = Viewer(cfg)
+        assert v.datasets() == []
+        v.meta.close()
+        v.dest.conn.close()
+    finally:
+        srv.cleanup()
+
+
+# ------------------------------------------------------------------ a step's options (its command-line flags)
+
+def test_options_become_the_steps_arguments_and_its_command(viewer, pipeline, monkeypatch):
+    from src.pipeline import merge
+    seen = {}
+
+    def fake_run(cfg, folder, **kw):
+        seen.update(kw)
+        return {"new": [], "skipped": [folder], "failed": []}
+    monkeypatch.setattr(merge, "run", fake_run)
+    j = viewer.start_step(pipeline.input.name, "merge", options={"--redo": True, "--provider": "provider_b"})
+    assert j["command"].endswith(f"python -m src.pipeline.merge {pipeline.input.name} --redo --provider provider_b")
+    assert wait(viewer)["state"] == "done"
+    assert seen == {"redo": True, "provider": "provider_b"}
+
+
+def test_enrich_options_and_the_llm_env_are_set_only_for_the_job(viewer, pipeline, monkeypatch):
+    import os
+
+    from src.pipeline import enrich
+    seen = {}
+
+    def fake_run(cfg, folder, **kw):
+        seen.update(kw, no_llm=os.getenv("PDI_NO_LLM"), budget=os.getenv("LLM_BUDGET_USD"))
+        return {"new": [], "skipped": [folder], "failed": []}
+    monkeypatch.setattr(enrich, "run", fake_run)
+    monkeypatch.delenv("PDI_NO_LLM", raising=False)
+    monkeypatch.delenv("LLM_BUDGET_USD", raising=False)
+    viewer.start_step(pipeline.input.name, "enrich",
+                      options={"--max-enrich": 50, "--cache": "false", "--no-llm": True, "--budget": 0.25})
+    assert wait(viewer)["state"] == "done"
+    assert seen == {"max_enrich": 50, "cache": False, "no_llm": "1", "budget": "0.25"}
+    assert os.getenv("PDI_NO_LLM") is None and os.getenv("LLM_BUDGET_USD") is None   # put back afterwards
+
+
+def test_export_out_option(viewer, pipeline, tmp_path):
+    viewer.start_step(pipeline.input.name, "export", options={"--out": str(tmp_path / "elsewhere")})
+    assert wait(viewer)["state"] == "done"
+    assert (tmp_path / "elsewhere" / "matches.csv").exists()
+
+
+@pytest.mark.parametrize("step, options, message", [
+    ("merge", {"--limit": 5}, "no option '--limit'"),                  # an enrich flag on merge
+    ("enrich", {"--max-enrich": -1}, "0 or more"),
+    ("enrich", {"--max-enrich": "ten"}, "--max-enrich"),
+    ("enrich", {"--cache": "maybe"}, "one of true, false"),
+    ("resolve", {"--method": "llm"}, "one of model, rules"),
+    ("clean", {"--provider": "a; rm -rf /"}, "letters, digits"),
+    ("clean", {"--engine": "os.system"}, "--engine"),
+    ("enrich", {"--budget": "free"}, "--budget"),
+    ("profiles", {"--redo": "yes"}, "true or false"),
+])
+def test_wrong_options_are_refused_before_anything_runs(viewer, pipeline, step, options, message):
+    with pytest.raises(HTTPException) as e:
+        viewer.start_step(pipeline.input.name, step, options=options)
+    assert e.value.status_code == 400 and message in e.value.detail
+    assert viewer.job_view()["state"] != "running"
+
+
+def test_every_step_offers_its_options_to_the_page():
+    from src.dag_viewer import RUNNABLE, options_view
+    v = options_view()
+    assert set(v["steps"]) == set(RUNNABLE)
+    flags = {o["flag"] for o in v["steps"]["enrich"]}
+    assert {"--redo", "--max-enrich", "--budget", "--no-llm", "--cache"} <= flags
+    assert {o["flag"] for o in v["pipeline"]} >= {"--crawler-approval-bypass", "--max-enrich", "--no-llm"}
+
+
+def test_step_options_match_the_steps_own_command_line():
+    """every flag offered is a real flag of that step's command (or run.py's --no-llm / --budget)"""
+    import contextlib
+    import importlib
+    import io
+    import sys
+
+    from src.dag_viewer import STEP_OPTIONS
+    for step, opts in STEP_OPTIONS.items():
+        mod = importlib.import_module("src.export_local" if step == "export" else f"src.pipeline.{step}")
+        buf = io.StringIO()
+        old = sys.argv
+        sys.argv = [step, "--help"]
+        try:
+            with contextlib.redirect_stdout(buf), pytest.raises(SystemExit):
+                mod.main()
+        finally:
+            sys.argv = old
+        for flag, kind, _, _ in opts:
+            if kind not in ("env", "envfloat") or step == "enrich" and flag == "--budget":
+                assert flag in buf.getvalue(), f"{step} has no {flag}"
+
+
+# ------------------------------------------------------------------ deciding review items from the page
+
+def first_item(viewer, pipeline, kind):
+    r = viewer.review_items(pipeline.input.name, "pending", kind, None, 0, 200)
+    return r, next((i for i in r["items"] if i["kind"] == kind), None)
+
+
+def test_review_list_and_one_item_with_its_record(viewer, pipeline):
+    r, item = first_item(viewer, pipeline, "value")
+    assert r["total"] > 0 and item and r["pending_by_reason"]
+    it = viewer.review_item(item["id"])
+    assert it["dataset"] == pipeline.input.name and it["record"]            # what the reviewer needs to decide
+    assert "@" not in str(it["record_text"] or "") or "***" in str(it["record_text"])   # contacts masked
+
+
+def test_review_accept_reopen_and_the_rules_of_review_py(viewer, pipeline):
+    _, item = first_item(viewer, pipeline, "value")
+    with pytest.raises(HTTPException) as e:
+        viewer.review_decide(item["id"], "accept", by="")                   # who decides is recorded
+    assert e.value.status_code == 400 and "who decides" in e.value.detail
+    with pytest.raises(HTTPException) as e:
+        viewer.review_decide(item["id"], "same", by="tester")               # a pair action on a value
+    assert e.value.status_code == 400
+    it = viewer.review_decide(item["id"], "accept", by="tester", note="looks right")
+    assert it["status"] == "accepted" and it["reviewed_by"] == "tester" and it["needs_apply"]
+    with pytest.raises(HTTPException) as e:
+        viewer.review_decide(item["id"], "reject", by="tester")             # decided: reopen first
+    assert "reopen it first" in e.value.detail
+    it = viewer.review_decide(item["id"], "reopen", by="tester")
+    assert it["status"] == "pending" and [h["event"] for h in it["history"]][-2:] == ["accepted", "reopened"]
+    it = viewer.review_decide(item["id"], "note", by="tester", note="check the resume")
+    assert it["note"] == "check the resume" and it["status"] == "pending"
+
+
+def test_review_edit_needs_a_quote_from_the_record(viewer, pipeline):
+    _, item = first_item(viewer, pipeline, "value")
+    with pytest.raises(HTTPException) as e:
+        viewer.review_decide(item["id"], "edit", by="tester", value="Pune", quote="words nobody ever wrote here")
+    assert e.value.status_code == 400 and "isn't in the record" in e.value.detail
+    with pytest.raises(HTTPException) as e:
+        viewer.review_decide(item["id"], "edit", by="tester", value="")
+    assert "give the right value" in e.value.detail
+
+
+def test_review_pair_same_or_different_then_apply(viewer, pipeline):
+    _, pair = first_item(viewer, pipeline, "match")
+    if pair is None:
+        pytest.skip("the test data raised no unsure pairs")
+    it = viewer.review_item(pair["id"])
+    assert len(it["records"]) == 2 and all("@" not in str(r["email"] or "") or "*" in str(r["email"])
+                                           for r in it["records"])
+    it = viewer.review_decide(pair["id"], "different", by="tester")
+    assert it["status"] == "different" and it["needs_apply"]
+    done = viewer.review_items(pipeline.input.name, "decided", None, None, 0, 50)
+    assert any(i["id"] == pair["id"] for i in done["items"])
+    viewer.apply_review(pipeline.input.name)                                # the decision goes into the output
+    assert viewer.review_item(pair["id"])["needs_apply"] is False
+
+
 # ------------------------------------------------------------------ deleting the dataset (last: it removes it)
 
 def test_delete_shows_the_plan_and_needs_the_name(viewer, pipeline):

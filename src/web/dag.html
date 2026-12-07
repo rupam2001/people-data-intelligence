@@ -61,6 +61,28 @@
   button.danger { color: var(--warn); }
   button.danger:disabled { color: var(--never); cursor: not-allowed; }
   .plan { margin: 6px 0; padding-left: 20px; font-size: 13px; }
+  .optbox { margin: 8px 0; } .optbox summary { cursor: pointer; font-size: 13px; }
+  .opts { display: grid; gap: 6px; margin: 8px 0 4px 4px; }
+  label.opt, .runbox label.opt { display: grid; grid-template-columns: 230px 170px 1fr; gap: 10px; align-items: center; font-size: 13px; }
+  .opt input[type=text], .opt input[type=number], .opt select { width: 160px; box-sizing: border-box; }
+  code.cmd { display: block; margin-top: 6px; font-size: 12px; color: var(--muted, #555); word-break: break-all; }
+  .rvpanel { margin: 8px 0 14px; padding: 10px; border: 1px solid var(--line, #ddd); border-radius: 8px; }
+  .rvtable { border-collapse: collapse; width: 100%; font-size: 12px; margin: 8px 0; }
+  .rvtable th, .rvtable td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--line, #eee); }
+  .rvtable tbody tr { cursor: pointer; } .rvtable tbody tr:hover { background: #f2f6fb; }
+  .rvtable tr.sel { background: #e6effa; }
+  .rvcard { margin-top: 10px; padding: 10px; background: #fafbfc; border-radius: 6px; }
+  .rvcard h3 { margin: 0 0 8px; font-size: 15px; }
+  .rvcard table.kv { border-collapse: collapse; font-size: 13px; margin: 4px 0 8px; width: auto; max-width: 100%; }
+  .rvcard table.kv th { width: 150px; white-space: nowrap; } .rvcard table.kv.pair td { min-width: 220px; }
+  table.kv th { text-align: left; color: var(--muted, #666); font-weight: 500; padding: 2px 14px 2px 0; vertical-align: top; }
+  table.kv td { padding: 2px 14px 2px 0; } table.kv.pair tr.same td { background: #eaf6ec; }
+  pre.rvtext { white-space: pre-wrap; font-size: 12px; max-height: 180px; overflow: auto; background: #fff; padding: 6px; border: 1px solid #eee; }
+  button.ok { color: var(--done); }
+  .st-pending { color: var(--partial); } .st-accepted, .st-same, .st-edited { color: var(--done); }
+  .st-rejected, .st-different { color: var(--warn); }
+  .addform { display: grid; gap: 8px; max-width: 760px; }
+  .addform input[type=text] { width: 100%; padding: 6px 8px; font: inherit; }
   #job .running { color: var(--partial); } #job .done { color: var(--done); } #job .failed { color: var(--warn); }
 </style>
 </head>
@@ -69,6 +91,7 @@
   <h1>Pipeline DAG</h1>
   <label>Dataset <select id="dataset"></select></label>
   <button id="refresh" type="button">Refresh</button>
+  <button id="add" type="button">New dataset…</button>
   <button id="delete" type="button" class="danger">Delete dataset…</button>
   <div class="legend">
     <span><i style="background:var(--done)"></i>done for every file</span>
@@ -274,7 +297,8 @@ function evalButtons() {
   });
   return el("div", { class: "evalbox" }, el("div", { class: "toolbar" }, run, gate), result);
 }
-// review queue: decisions -> the output (the same as python -m src.review apply <dataset>)
+// review queue: decide items here (the same as python -m src.review accept / reject / edit / same / different),
+// then apply the decisions (python -m src.review apply <dataset>)
 function reviewButtons() {
   const result = el("pre", { class: "meta evalout" });
   const go = el("button", { type: "button", text: "Apply decisions" });
@@ -287,9 +311,154 @@ function reviewButtons() {
     } catch (e) { result.textContent = "failed: " + e.message; }
     go.disabled = false;
   });
-  return el("div", { class: "evalbox" }, el("div", { class: "toolbar" }, go,
-    el("span", { class: "meta", text: " decide with python -m src.review (or the MCP tools), then apply" })), result);
+  return el("div", { class: "evalbox" }, reviewPanel(),
+    el("div", { class: "toolbar" }, go,
+      el("span", { class: "meta", text: "decisions change the output once applied (or on the next run)" })), result);
 }
+
+function reviewPanel() {
+  const rv = { status: "pending", kind: "", reason: "", offset: 0, limit: 15, items: [], current: null };
+  const who = el("input", { type: "text", placeholder: "your name", size: 16,
+                            value: localStorage.getItem("pdi-reviewer") || "" });
+  who.addEventListener("change", () => localStorage.setItem("pdi-reviewer", who.value.trim()));
+  const status = el("select", {}, ...["pending", "decided", "all"].map(s => el("option", { value: s, text: s })));
+  const kind = el("select", {}, el("option", { value: "", text: "values + pairs" }),
+                  el("option", { value: "value", text: "values" }), el("option", { value: "match", text: "pairs" }));
+  const reason = el("select", {}, el("option", { value: "", text: "any reason" }));
+  const list = el("div", { class: "rvlist" });
+  const card = el("div", { class: "rvcard" }, el("p", { class: "meta", text: "Pick an item to decide on it." }));
+  const pager = el("div", { class: "toolbar" });
+  for (const [sel, key] of [[status, "status"], [kind, "kind"], [reason, "reason"]])
+    sel.addEventListener("change", () => { rv[key] = sel.value; rv.offset = 0; load(); });
+
+  async function load(pickNext) {
+    const p = new URLSearchParams({ dataset: state.dag.dataset, status: rv.status, offset: rv.offset, limit: rv.limit });
+    if (rv.kind) p.set("kind", rv.kind);
+    if (rv.reason) p.set("reason", rv.reason);
+    let r;
+    try { r = await getJSON("/api/review/items?" + p); }
+    catch (e) { list.replaceChildren(el("p", { class: "error", text: e.message })); return; }
+    rv.items = r.items;
+    const keep = reason.value;
+    reason.replaceChildren(el("option", { value: "", text: "any reason" }),
+      ...Object.entries(r.pending_by_reason).map(([k, n]) => el("option", { value: k, text: `${k} (${n} pending)` })));
+    reason.value = keep;
+    const rows = r.items.map(i => {
+      const tr = el("tr", { class: rv.current === i.id ? "sel" : "" },
+        el("td", { text: "#" + i.id }), el("td", { text: i.kind }), el("td", { text: i.reason }),
+        el("td", { text: i.kind === "value" ? `${i.provider}/${i.record_id}` : `${i.provider}/${i.record_id} ~ ${i.other_provider}/${i.other_record_id}` }),
+        el("td", { text: i.kind === "value" ? i.field : "same person?" }),
+        el("td", { text: String(i.value ?? "").slice(0, 40) }),
+        el("td", { text: i.confidence == null ? "" : Number(i.confidence).toFixed(2) }),
+        el("td", { class: "st-" + i.status, text: i.status + (i.needs_apply ? " · not applied" : "") }));
+      tr.addEventListener("click", () => open(i.id));
+      return tr;
+    });
+    list.replaceChildren(r.items.length
+      ? el("table", { class: "rvtable" }, el("thead", {}, el("tr", {}, ...["item", "kind", "reason", "record", "field", "value", "conf", "status"].map(h => el("th", { text: h })))), el("tbody", {}, ...rows))
+      : el("p", { class: "meta", text: rv.status === "pending" ? "Nothing to review here." : "No items." }));
+    const prev = el("button", { type: "button", text: "◀ prev" }), next = el("button", { type: "button", text: "next ▶" });
+    prev.disabled = rv.offset === 0; next.disabled = rv.offset + rv.limit >= r.total;
+    prev.addEventListener("click", () => { rv.offset = Math.max(0, rv.offset - rv.limit); load(); });
+    next.addEventListener("click", () => { rv.offset += rv.limit; load(); });
+    pager.replaceChildren(prev, next, el("span", { class: "meta",
+      text: r.total ? `${rv.offset + 1}–${Math.min(rv.offset + rv.limit, r.total)} of ${r.total.toLocaleString()}` : "" }));
+    if (pickNext) {                                   // after a decision: on to the next item still to decide
+      const nxt = r.items.find(i => i.status === "pending" && i.id !== pickNext);
+      if (nxt) open(nxt.id); else card.replaceChildren(el("p", { class: "meta", text: "All items on this page are decided." }));
+    }
+  }
+
+  async function open(id) {
+    rv.current = id;
+    list.querySelectorAll("tr.sel").forEach(t => t.classList.remove("sel"));
+    card.replaceChildren(el("p", { class: "meta", text: "loading…" }));
+    let it;
+    try { it = await getJSON("/api/review/item?id=" + id); }
+    catch (e) { card.replaceChildren(el("p", { class: "error", text: e.message })); return; }
+    [...list.querySelectorAll("tbody tr")].forEach((tr, k) => { if (rv.items[k] && rv.items[k].id === id) tr.classList.add("sel"); });
+    const msg = el("p", { class: "meta" });
+    const note = el("input", { type: "text", placeholder: "note (optional, kept with the decision)", size: 40, class: "rv-note" });
+    const send = async (action, extra = {}) => {
+      if (!who.value.trim()) { msg.className = "error"; msg.textContent = "fill in your name (who decides) first"; who.focus(); return; }
+      localStorage.setItem("pdi-reviewer", who.value.trim());
+      card.querySelectorAll("button").forEach(b => b.disabled = true);
+      try {
+        await post("/api/review/decide", { id, action, by: who.value.trim(), note: note.value.trim() || null, ...extra });
+        await load(action === "reopen" || action === "note" ? null : id);
+        if (action === "reopen" || action === "note") open(id);
+      } catch (e) {
+        msg.className = "error"; msg.textContent = e.message;
+        card.querySelectorAll("button").forEach(b => b.disabled = false);
+      }
+    };
+    const kv = (rows) => el("table", { class: "kv" }, ...rows.filter(([, v]) => v != null && v !== "")
+      .map(([k, v]) => el("tr", {}, el("th", { text: k }), el("td", { text: Array.isArray(v) ? v.join(", ") : String(v) }))));
+    const head = el("h3", { text: `#${it.id} · ${it.kind === "value" ? it.field : "same person?"} · ${it.reason}` });
+    const body = [];
+    if (it.kind === "value") {
+      body.push(kv([["value", it.value], ["quote", it.source_text], ["confidence", it.confidence],
+                    ["record", `${it.provider}/${it.record_id}`]]));
+      if (it.record && Object.keys(it.record).length)
+        body.push(el("div", { class: "meta", text: "the record:" }), kv(Object.entries(it.record)));
+      if (it.record_text) body.push(el("div", { class: "meta", text: "its text (contacts masked):" }), el("pre", { class: "rvtext", text: it.record_text }));
+    } else {
+      const [a, b] = it.records;
+      const fields = ["name", "company", "title", "location", "email", "phone"];
+      body.push(el("table", { class: "kv pair" },
+        el("tr", {}, el("th"), el("th", { text: `${a.provider}/${a.record_id}` }), el("th", { text: `${b.provider}/${b.record_id}` })),
+        ...fields.map(f => el("tr", { class: a[f] && b[f] && String(a[f]).toLowerCase() === String(b[f]).toLowerCase() ? "same" : "" },
+          el("th", { text: f }), el("td", { text: a[f] ?? "–" }), el("td", { text: b[f] ?? "–" })))));
+      body.push(kv([["matcher score", it.value], ["why unsure", it.source_text]]));
+    }
+    const actions = el("div", { class: "toolbar" });
+    if (it.status === "pending") {
+      if (it.kind === "value") {
+        const val = el("input", { type: "text", placeholder: "the right value", size: 24, class: "edit-value" });
+        const quote = el("input", { type: "text", placeholder: "quote: the words in the record that say it (checked)",
+                                    size: 44, class: "edit-quote" });
+        const editBox = el("div", { class: "toolbar", hidden: "" }, val, quote, el("button", { type: "button", text: "Save edit" }));
+        editBox.querySelector("button").addEventListener("click", () => send("edit", { value: val.value, quote: quote.value }));
+        const acc = el("button", { type: "button", class: "ok", text: "✓ Accept" });
+        const rej = el("button", { type: "button", class: "danger", text: "✗ Reject" });
+        const edt = el("button", { type: "button", text: "✎ Edit…" });
+        acc.addEventListener("click", () => send("accept"));
+        rej.addEventListener("click", () => send("reject"));
+        edt.addEventListener("click", () => { editBox.hidden = !editBox.hidden; val.value = val.value || (it.value ?? ""); val.focus(); });
+        actions.append(acc, rej, edt);
+        body.push(actions, editBox);
+      } else {
+        const same = el("button", { type: "button", class: "ok", text: "Same person" });
+        const diff = el("button", { type: "button", class: "danger", text: "Different people" });
+        same.addEventListener("click", () => send("same"));
+        diff.addEventListener("click", () => send("different"));
+        actions.append(same, diff);
+        body.push(actions);
+      }
+    } else {
+      body.push(el("p", { class: "st-" + it.status, text: `${it.status}` + (it.reviewed_by ? ` by ${it.reviewed_by}` : "")
+        + (it.decided_value ? ` → ${it.decided_value}` : "") + (it.needs_apply ? " · not applied yet" : "") }));
+      const re = el("button", { type: "button", text: "Reopen" });
+      re.addEventListener("click", () => send("reopen"));
+      if (it.status !== "gone") actions.append(re);
+      body.push(actions);
+    }
+    const addNote = el("button", { type: "button", text: "Save note only" });
+    addNote.addEventListener("click", () => send("note"));
+    body.push(el("div", { class: "toolbar" }, note, addNote));
+    if (it.history && it.history.length)
+      body.push(el("details", {}, el("summary", { text: `history (${it.history.length})` }),
+        el("ul", { class: "plan" }, ...it.history.map(h => el("li", { text: `${h.at} ${h.event}${h.by ? " by " + h.by : ""}${h.note ? " (" + h.note + ")" : ""}${h.value ? " → " + h.value : ""}` })))));
+    card.replaceChildren(head, ...body, msg);
+  }
+
+  load();
+  return el("div", { class: "rvpanel" },
+    el("div", { class: "toolbar" }, el("strong", { text: "Review" }), el("label", {}, "reviewer ", who),
+       el("label", {}, "show ", status), kind, reason),
+    list, pager, card);
+}
+
 // run one step from here: the same code as python run.py, one step at a time, its log in the box above
 const RUNNABLE = ["crawl", "land", "clean", "merge", "enrich", "normalize", "resolve", "profiles", "embed",
                   "publish", "export"];
@@ -298,25 +467,58 @@ const HINT = {
   land: "copies new files from the dataset's input folder",
   export: "writes matches.csv + enriched.jsonl to out/<dataset>/",
 };
+
+// a step's options: the same flags as its command (GET /api/steps/options). -> {box, values(), argv()}
+let OPTIONS = null;
+function optionFields(spec, onChange) {
+  const inputs = [];
+  const rows = spec.map(o => {
+    let input;
+    if (o.kind === "bool") input = el("input", { type: "checkbox" });
+    else if (o.kind === "choice") {
+      input = el("select", {}, el("option", { value: "", text: "(default)" }),
+                 ...o.choices.map(c => el("option", { value: c, text: c })));
+    } else input = el("input", { type: o.kind === "text" ? "text" : "number", min: 0,
+                                 step: o.kind === "float" ? "any" : 1, placeholder: "default", size: 14 });
+    input.addEventListener("input", onChange);
+    input.addEventListener("change", onChange);
+    inputs.push([o, input]);
+    return el("label", { class: "opt", title: o.help }, el("code", { text: o.flag }), el("span", {}, input),
+              el("span", { class: "meta", text: o.help }));
+  });
+  const values = () => {
+    const v = {};
+    for (const [o, i] of inputs) {
+      if (o.kind === "bool") { if (i.checked) v[o.flag] = true; }
+      else if (i.value.trim() !== "") v[o.flag] = o.kind === "int" ? Number(i.value) : o.kind === "float" ? Number(i.value) : i.value.trim();
+    }
+    return v;
+  };
+  const argv = () => Object.entries(values()).map(([f, x]) => x === true ? f : `${f} ${x}`).join(" ");
+  return { box: el("div", { class: "opts" }, ...rows), values, argv };
+}
+
 function runButtons(step) {
   const go = el("button", { type: "button", text: "▶ Run this step" });
-  const redo = el("input", { type: "checkbox" });
-  const approve = el("input", { type: "checkbox" });
-  const opts = [];
-  if (!["crawl", "land", "export"].includes(step))
-    opts.push(el("label", {}, redo, "redo (even if it's up to date)"));
-  if (step === "crawl")
-    opts.push(el("label", {}, approve, "approve the crawler's mappings"));
+  const preview = el("code", { class: "cmd" });
+  const target = ["crawl", "land"].includes(step) ? "<input folder>" : state.dag.dataset;
+  const mod = step === "export" ? "src.export_local" : `src.pipeline.${step}`;
+  const f = optionFields((OPTIONS && OPTIONS.steps[step]) || [], () => show());
+  const show = () => { preview.textContent = `$ python -m ${mod} ${target} ${f.argv()}`.trim(); };
+  show();
   go.addEventListener("click", async () => {
     go.disabled = true;
     try {
-      const p = new URLSearchParams({ dataset: state.dag.dataset, step, redo: redo.checked, approve: approve.checked });
-      showJob(await post("/api/steps/run?" + p), true);
+      const p = new URLSearchParams({ dataset: state.dag.dataset, step });
+      showJob(await post("/api/steps/run?" + p, { options: f.values() }), true);
     } catch (e) { alert(e.message); }
     go.disabled = false;
   });
-  return el("div", { class: "runbox" }, el("div", { class: "toolbar" }, go, ...opts,
-    el("span", { class: "meta", text: (HINT[step] ? HINT[step] + " · " : "") + "does only what isn't done yet" })));
+  const opts = el("details", { class: "optbox" }, el("summary", { text: "options (command-line arguments)" }), f.box);
+  return el("div", { class: "runbox" },
+    el("div", { class: "toolbar" }, go,
+      el("span", { class: "meta", text: (HINT[step] ? HINT[step] + " · " : "") + "does only what isn't done yet" })),
+    opts, preview);
 }
 
 let jobLines = 0, jobTimer = null;
@@ -329,7 +531,10 @@ function showJob(j, fresh) {
                                    el("span", { id: "jobstate" })), el("pre", { id: "joblog" }));
     box.hidden = false;
   }
-  $("jobtitle").textContent = `${j.step} · ${j.dataset}${j.redo ? " (redo)" : ""}`;
+  const where = j.steps && j.steps.length > 1 && j.state === "running"
+    ? ` (step ${j.steps.indexOf(j.step) + 1} of ${j.steps.length})` : "";
+  $("jobtitle").textContent = `${j.step}${where} · ${j.dataset}${j.redo ? " (redo)" : ""}`;
+  if (j.command) $("jobtitle").title = j.command;
   $("jobstate").className = j.state;
   $("jobstate").textContent = j.state === "running" ? "running…" : `${j.state} in ${j.seconds} s`;
   if (j.log.length) {
@@ -340,6 +545,7 @@ function showJob(j, fresh) {
   jobLines = j.lines;
   clearTimeout(jobTimer);
   if (j.state === "running") jobTimer = setTimeout(pollJob, 1000);
+  else if (![...$("dataset").options].some(o => o.value === j.dataset)) loadDatasets(j.dataset);  // a new dataset
   else loadDag();                                 // finished: the graph and tables show what it did
 }
 async function pollJob() {
@@ -347,8 +553,9 @@ async function pollJob() {
   catch (e) { jobTimer = setTimeout(pollJob, 3000); }
 }
 
-async function post(url) {
-  const r = await fetch(url, { method: "POST" });
+async function post(url, payload) {
+  const r = await fetch(url, payload === undefined ? { method: "POST" }
+    : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
   const body = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(typeof body.detail === "string" ? body.detail : r.statusText);
   return body;
@@ -397,16 +604,29 @@ async function loadDag() {
   } catch (e) { $("graph").replaceChildren(el("p", { class: "error", text: e.message })); }
 }
 
+// (re)fill the dataset list; pick = the one to show (else the ?dataset= in the url, else the first)
+async function loadDatasets(pick) {
+  const { datasets } = await getJSON("/api/datasets");
+  $("dataset").replaceChildren(...datasets.map(d => el("option", { value: d, text: d })));
+  $("delete").disabled = !datasets.length;
+  if (!datasets.length) {
+    const add = el("button", { type: "button", text: "Add a dataset from its folder…" });
+    add.addEventListener("click", askAdd);
+    $("graph").replaceChildren(el("p", { class: "meta", text: "No datasets yet." }), add);
+    return;
+  }
+  const fromUrl = new URLSearchParams(location.search).get("dataset");
+  $("dataset").value = datasets.includes(pick) ? pick : datasets.includes(fromUrl) ? fromUrl : datasets[0];
+  history.replaceState(null, "", "?dataset=" + encodeURIComponent($("dataset").value));
+  loadDag();
+}
+
 async function start() {
   try {
-    const { datasets } = await getJSON("/api/datasets");
-    if (!datasets.length) { $("graph").replaceChildren(el("p", { class: "meta", text: "Nothing has landed yet." })); return; }
-    for (const d of datasets) $("dataset").append(el("option", { value: d, text: d }));
     const params = new URLSearchParams(location.search);
-    const fromUrl = params.get("dataset");
-    if (datasets.includes(fromUrl)) $("dataset").value = fromUrl;
     if (params.get("node")) state.node = params.get("node");     // ?node=enrich opens that step (a shareable link)
-    loadDag();
+    OPTIONS = await getJSON("/api/steps/options").catch(() => null);
+    await loadDatasets();
     getJSON("/api/job").then(j => showJob(j, true)).catch(() => {});   // the running or last step
   } catch (e) { $("graph").replaceChildren(el("p", { class: "error", text: "server not reachable: " + e.message })); }
 }
@@ -416,6 +636,53 @@ $("dataset").addEventListener("change", () => {
 });
 $("refresh").addEventListener("click", loadDag);
 $("delete").addEventListener("click", askDelete);
+$("add").addEventListener("click", askAdd);
+
+// a dataset the viewer hasn't seen yet: its folder -> crawl, and (by default) every step after it, the same as
+// python run.py --input <folder>. the folder's name becomes the dataset's name
+function askAdd() {
+  const box = $("job");
+  clearTimeout(jobTimer);
+  box.hidden = false;
+  const folder = el("input", { type: "text", placeholder: "/path/to/delivery  or  synthetic_data/dataset_02_different_columns" });
+  const runAll = el("input", { type: "checkbox", checked: true });
+  const preview = el("code", { class: "cmd" });
+  const f = optionFields((OPTIONS && OPTIONS.pipeline) || [], () => show());
+  const show = () => {
+    preview.textContent = runAll.checked
+      ? `$ python run.py --input ${folder.value.trim() || "<folder>"} ${f.argv()}`.trim()
+      : `$ python -m src.pipeline.crawl ${folder.value.trim() || "<folder>"} ${f.argv().replace("--crawler-approval-bypass", "--approval-bypass").replace(/--max-enrich \S+/, "")}`.trim();
+  };
+  folder.addEventListener("input", show);
+  const go = el("button", { type: "button", text: "▶ Add and run" });
+  const cancel = el("button", { type: "button", text: "Cancel" });
+  const msg = el("p", { class: "meta" });
+  runAll.addEventListener("change", () => { go.textContent = runAll.checked ? "▶ Add and run" : "▶ Add and crawl"; show(); });
+  cancel.addEventListener("click", () => { box.hidden = true; box.replaceChildren(); });
+  go.addEventListener("click", async () => {
+    if (!folder.value.trim()) { msg.className = "error"; msg.textContent = "give the folder with the provider files"; return; }
+    go.disabled = true;
+    try {
+      const p = new URLSearchParams({ folder: folder.value.trim(), run_all: runAll.checked });
+      const j = await post("/api/datasets/add?" + p, { options: f.values() });
+      showJob(j, true);
+      const files = Object.entries(j.providers).map(([k, n]) => `${k} (${n} file${n > 1 ? "s" : ""})`).join(", ");
+      $("job").append(el("p", { class: "meta", text: `found: ${files}` }));
+    } catch (e) { msg.className = "error"; msg.textContent = e.message; go.disabled = false; }
+  });
+  folder.addEventListener("keydown", (ev) => { if (ev.key === "Enter") go.click(); });
+  box.replaceChildren(el("div", { class: "addform" },
+    el("strong", { text: "New dataset from a folder" }),
+    el("span", { class: "meta", text: "The folder with the provider files (provider_a.jsonl, provider_b.csv … and an optional updates/ folder). An absolute path, or relative to the project. Its name becomes the dataset's name." }),
+    folder,
+    el("label", {}, runAll, " run the whole pipeline (crawl → export), like python run.py; off = crawl only"),
+    el("details", { class: "optbox", open: "" }, el("summary", { text: "options (python run.py arguments)" }), f.box),
+    preview,
+    el("div", { class: "toolbar" }, go, cancel), msg));
+  show();
+  box.scrollIntoView({ behavior: "smooth" });
+  folder.focus();
+}
 
 // delete the dataset from every storage (the same as python run.py --delete <dataset>): show what goes, then
 // the person types the name to confirm

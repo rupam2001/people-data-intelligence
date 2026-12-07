@@ -1,7 +1,7 @@
 # DAG viewer - User Guide
 
-A web page that draws the pipeline as a graph and shows what every step stored, as tables. It can also **run
-one step at a time** and **delete a dataset** (below), score a run, run the regression gate and apply review decisions. A dev tool, like
+A web page that draws the pipeline as a graph and shows what every step stored, as tables. It can also **add a new dataset
+from its folder**, **run one step at a time**, **decide review items** and **delete a dataset** (below), score a run, run the regression gate and apply review decisions. A dev tool, like
 the crawler UI.
 
 ```bash
@@ -37,24 +37,83 @@ Link to one dataset: `http://127.0.0.1:8020/?dataset=<dataset>`.
 
 Each node shows files done and how many rows it stored. Hover for what the step does.
 
+## Adding a new dataset
+
+**New dataset…** (top bar, or the button on an empty page) asks for the folder with the provider files: an
+absolute path, or relative to the project. The folder's name becomes the dataset's name (letters, digits, `_ . -`).
+
+**run the whole pipeline** (on by default) runs crawl → land → … → publish → export, then evaluate: the same as
+`python run.py --input <folder>`. Off: crawl only; run the other steps from the graph.
+
+Under **options** are `run.py`'s arguments, and the page shows the command they make:
+
+| Option | |
+|---|---|
+| `--crawler-approval-bypass` | accept the crawler's mappings. Off: mappings that need review stop the job after crawl |
+| `--allow-review` | use mappings even if some columns still need review |
+| `--max-enrich N` | at most N records to the LLM; the rest by text rules |
+| `--no-llm` | no LLM at all: rules for column mapping and free text |
+| `--budget USD` | LLM spending limit for this run |
+
+It refuses a folder that doesn't exist, has no `*.jsonl` / `*.csv` / `*.json` files, or a dataset that's already
+in the list. The job stops at the first step that fails. When it ends, the new dataset is picked in the list. Later
+single steps find the folder again (from the crawl), so it can be anywhere, not only in `synthetic_data/`.
+
+API: `POST /api/datasets/add?folder=&run_all=` with JSON body `{"options": {"--max-enrich": 500, ...}}`.
+
 ## Running a step
 
 Click a step, then **▶ Run this step**. It runs the same code as `python run.py` for that one step, in the
 background; its log appears in a box above the step's details, live, and the graph and tables refresh when it ends.
 
+**Options (command-line arguments):** open it under the button to set the step's own flags, the same as on its
+command (`python -m src.pipeline.<step> --help`). The line below shows the command they make, and the job's log
+starts with it (`$ python -m src.pipeline.enrich <dataset> --redo --max-enrich 20`), so it can be repeated in a
+terminal. Empty = the default.
+
 | Step | Options |
 |---|---|
-| clean … publish | **redo**: do it again even if it's up to date (the same as `--redo` on the step's command) |
-| crawl | **approve the crawler's mappings** (= `--crawler-approval-bypass`) |
-| crawl, land | read the dataset's input folder: the folder of its last crawl, else `synthetic_data/<dataset>` |
-| export | writes `matches.csv` + `enriched.jsonl` to `out/<dataset>/` |
+| crawl | `--approval-bypass`, `--allow-review`, `--no-llm`, `--budget` |
+| land | `--store s3 / local` |
+| clean | `--redo`, `--provider`, `--allow-review`, `--engine` |
+| merge, normalize | `--redo`, `--provider` |
+| enrich | `--redo`, `--provider`, `--engine`, `--limit N` (test run), `--max-enrich N`, `--cache true / false`, `--no-llm`, `--budget` |
+| resolve | `--redo`, `--method model / rules` |
+| profiles, embed, publish | `--redo` |
+| export | `--out <folder>` (default `out/<dataset>/`) |
 
+- crawl and land read the dataset's input folder: the folder of its last crawl, else `synthetic_data/<dataset>`.
+- `--no-llm` / `--budget` are set (as `PDI_NO_LLM` / `LLM_BUDGET_USD`, like `run.py` does) for that job only.
+- A wrong value (a negative number, an unknown choice, a flag the step doesn't have) is refused before anything runs.
+- Options that only read (`--list`, `--show`) aren't here: the tables show the same.
 - **One at a time:** while a step runs, starting another is refused (HTTP 409).
-- **Doesn't cascade:** running a step doesn't run the steps after it. Run them in order, or use `python run.py`.
+- **Doesn't cascade:** running a step doesn't run the steps after it. Run them in order, or use `python run.py` / **New dataset…**.
 - **A failed step** shows why (`stopped: ...` or the error) and leaves the previous output in place, as on the command line.
 - **The last run's log** is shown again when the page is reloaded.
 
-API: `POST /api/steps/run?dataset=&step=&redo=&approve=`, then `GET /api/job?since=<lines already read>`.
+API: `GET /api/steps/options` (the options of every step), `POST /api/steps/run?dataset=&step=` with JSON body
+`{"options": {"--redo": true, "--max-enrich": 20}}`, then `GET /api/job?since=<lines already read>`.
+
+## Reviewing
+
+Click the **review queue** node. Its **Review** panel lists the items to decide (filter: pending / decided / all,
+values or pairs, the reason). Click an item to see what's needed to decide it, then decide:
+
+| Item | Shown | Decisions |
+|---|---|---|
+| a value (enrich) | the value, its quote and confidence, the record's fields and text (contacts masked) | **✓ Accept** · **✗ Reject** · **✎ Edit…** (the right value + a quote from the record) |
+| a pair (resolve) | both records side by side (matching fields green), the matcher's score and why it was unsure | **Same person** · **Different people** |
+
+- Fill in **reviewer** once (remembered in the browser): every decision records who made it.
+- After a decision the next pending item opens. A decided item can be **reopened**; a note can be added to any item.
+- It uses the same functions as `python -m src.review accept / reject / edit / same / different / reopen / note`, so
+  the rules are the same: an edit's quote must be words the record really says, and the full history is kept.
+- **Apply decisions** puts them into the output (re-runs from the step that needs it, through publish), the same
+  as `python -m src.review apply <dataset>`. Otherwise the next run applies them. Decisions survive reprocessing.
+
+API: `GET /api/review/items?dataset=&status=&kind=&reason=&offset=&limit=`, `GET /api/review/item?id=`,
+`POST /api/review/decide` with JSON `{"id": 21, "action": "edit", "by": "<name>", "value": "...", "quote": "...", "note": "..."}`
+(actions: accept, reject, edit, same, different, reopen, note).
 
 ## Deleting a dataset
 

@@ -24,6 +24,8 @@ endpoints (used by src/web/dag.html)
 import argparse
 import contextlib
 import io
+import os
+import re
 import threading
 import time
 import traceback
@@ -34,12 +36,12 @@ import webbrowser
 from datetime import date, datetime
 
 import psycopg
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Body, FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
 
 from src.config import ROOT, load_config, use_local
 from src.datastore import open_datastore
-from src.db import get_conn
+from src.db import ensure_schema, get_conn
 from src.destination import open_destination
 from src.export_local import FIELDS, MATCH_HEADER, enriched_records
 
@@ -290,6 +292,100 @@ RUNNABLE = ["crawl", "land", "clean", "merge", "enrich", "normalize", "resolve",
             "export"]
 NEEDS_FOLDER = {"crawl", "land"}   # read the input folder itself; the rest only need the dataset name
 
+# ------------------------------------------------------------------ the options a step can run with
+# the same flags as the step's own command (python -m src.pipeline.<step> --help) that change what it does
+# (--list / --show only read, so they aren't here). (flag, kind, help, choices). kind: bool, int, float, text,
+# choice. "env" kinds are what run.py sets in the environment for every step: --no-llm, --budget
+REDO = ("--redo", "bool", "do it again even if it's up to date", None)
+PROVIDER = ("--provider", "text", "only this provider (e.g. provider_a)", None)
+ENGINE = ("--engine", "text", "module:function to use instead of the configured one", None)
+NO_LLM = ("--no-llm", "env", "no LLM: rules for column mapping and free text (PDI_NO_LLM=1)", None)
+BUDGET = ("--budget", "envfloat", "LLM spending limit in USD for this run (LLM_BUDGET_USD)", None)
+STEP_OPTIONS = {
+    "crawl": [("--approval-bypass", "bool", "accept the crawler's mappings without a review", None),
+              ("--allow-review", "bool", "let columns that need review through unapproved", None), NO_LLM, BUDGET],
+    "land": [("--store", "choice", "where to keep the raw copies (default: [land] store)", ["s3", "local"])],
+    "clean": [REDO, PROVIDER, ("--allow-review", "bool", "use mappings even if some still need review", None),
+              ENGINE],
+    "merge": [REDO, PROVIDER],
+    "enrich": [REDO, PROVIDER, ENGINE,
+               ("--limit", "int", "test on the first N records per provider (written to enrich_test only)", None),
+               ("--max-enrich", "int", "at most N records to the LLM; the rest by text rules", None),
+               ("--cache", "choice", "reuse / save LLM answers (false = always call the model)", ["true", "false"]),
+               NO_LLM, BUDGET],
+    "normalize": [REDO, PROVIDER],
+    "resolve": [REDO, ("--method", "choice", "model (default, from config) or the rules baseline",
+                       ["model", "rules"])],
+    "profiles": [REDO],
+    "embed": [REDO],
+    "publish": [REDO],
+    "export": [("--out", "text", "folder for matches.csv + enriched.jsonl (default out/<dataset>)", None)],
+}
+# New dataset… = python run.py --input <folder> with these
+PIPELINE_OPTIONS = [
+    ("--crawler-approval-bypass", "bool", "accept the crawler's mappings without a review", None),
+    ("--allow-review", "bool", "use mappings even if some columns still need review", None),
+    ("--max-enrich", "int", "at most N records to the LLM; the rest by text rules", None),
+    NO_LLM, BUDGET,
+]
+ENV_OF = {"--no-llm": ("PDI_NO_LLM", "1"), "--budget": ("LLM_BUDGET_USD", None)}
+TEXT_OK = {"--provider": r"[A-Za-z0-9_.-]+", "--engine": r"[A-Za-z_][\w.]*:[A-Za-z_]\w*", "--out": r"[^\0\n]+"}
+
+
+def parse_options(spec, options, what):
+    """{flag: value} from the page -> {"kwargs": for run(), "env": {...}, "argv": the same as command-line flags}.
+    anything unknown or of the wrong kind is refused (400) before a job starts"""
+    known = {o[0]: o for o in spec}
+    kwargs, env, argv = {}, {}, []
+    for flag, value in options.items():
+        if flag not in known:
+            raise HTTPException(400, f"{what} has no option {flag!r} - one of: {', '.join(known) or 'none'}")
+        _, kind, _, choices = known[flag]
+        if value is None or value is False or value == "":
+            continue                                              # not set: the default
+        name = flag[2:].replace("-", "_")
+        try:
+            if kind in ("bool", "env"):
+                if value is not True:
+                    raise ValueError("true or false")
+                val = True
+            elif kind == "int":
+                val = int(value)
+                if isinstance(value, bool) or val < 0 or str(val) != str(value).strip():
+                    raise ValueError("a whole number, 0 or more")
+            elif kind in ("float", "envfloat"):
+                val = float(value)
+                if isinstance(value, bool) or not val >= 0:
+                    raise ValueError("a number, 0 or more")
+            elif kind == "choice":
+                if value not in choices:
+                    raise ValueError(f"one of {', '.join(choices)}")
+                val = value
+            else:
+                val = str(value).strip()
+                if not re.fullmatch(TEXT_OK.get(flag, r"[A-Za-z0-9_./:-]+"), val):
+                    raise ValueError("letters, digits, _ . - only" if flag == "--provider" else "a valid value")
+        except (TypeError, ValueError) as e:
+            raise HTTPException(400, f"{flag}: {e}") from None
+        if flag in ENV_OF:                                        # read by every LLM call, like run.py sets it
+            var, fixed = ENV_OF[flag]
+            env[var] = fixed or str(val)
+        elif flag == "--cache":
+            kwargs[name] = val == "true"
+        else:
+            kwargs[name] = val
+        argv += [flag] if val is True else [flag, str(val)]
+    return {"kwargs": kwargs, "env": env, "argv": argv}
+
+
+def options_view():
+    """the option forms for the page"""
+    def one(o):
+        return {"flag": o[0], "kind": {"env": "bool", "envfloat": "float"}.get(o[1], o[1]), "help": o[2],
+                "choices": o[3]}
+    return {"steps": {s: [one(o) for o in opts] for s, opts in STEP_OPTIONS.items()},
+            "pipeline": [one(o) for o in PIPELINE_OPTIONS]}
+
 
 class LogLines(io.TextIOBase):
     """stdout of a running step -> the job's log, line by line (the page polls it)"""
@@ -315,6 +411,10 @@ class Viewer:
         self.job, self.job_lock = None, threading.Lock()   # one step at a time
         self.export_dir = ROOT / "out"                     # "export" writes to <export_dir>/<dataset>/
         self.meta = get_conn(cfg)
+        from src.crawler.crawler import DDL                  # a new database: the tables every page reads
+        self.meta.execute(DDL)
+        ensure_schema(self.meta)
+        self.meta.commit()
         self.stage = open_datastore(cfg)
         self.dest = open_destination(cfg)
 
@@ -463,6 +563,89 @@ class Viewer:
             done = review.apply(self.cfg, dataset, log=lines.append)
         return {"dataset": dataset, "applied": done, "log": lines}
 
+    # -------------------------------------------------------------- deciding review items (src/review.py)
+    # the same functions as python -m src.review accept / reject / edit / same / different / reopen / note, so the
+    # checks (an edit's quote must be in the record), the history and "decisions survive reprocessing" are the same
+    def review_items(self, dataset, status="pending", kind=None, reason=None, offset=0, limit=20):
+        from src import review
+        where, params = ["dataset=%s"], [dataset]
+        if status != "all":
+            where.append("status=%s" if status != "decided" else "status = ANY(%s)")
+            params.append(status if status != "decided" else sorted(review.DECIDED))
+        for col, val in (("kind", kind), ("reason", reason)):
+            if val:
+                where.append(f"{col}=%s")
+                params.append(val)
+        sql_where = " WHERE " + " AND ".join(where)
+        with self.lock:
+            total = self.query(self.meta, "SELECT count(*) AS n FROM review_queue" + sql_where, params)[0]["n"]
+            rows = review._rows(self.meta, review.SELECT + sql_where + " ORDER BY kind, reason, id LIMIT %s OFFSET %s",
+                                (*params, limit, offset))
+            reasons = self.query(self.meta, "SELECT reason, count(*) AS n FROM review_queue WHERE dataset=%s AND "
+                                            "status='pending' GROUP BY reason ORDER BY reason", (dataset,))
+        return {"dataset": dataset, "total": total, "offset": offset, "items": [self._item(r) for r in rows],
+                "pending_by_reason": {r["reason"]: r["n"] for r in reasons}}
+
+    def _item(self, i):
+        keep = ("id", "kind", "reason", "provider", "record_id", "field", "other_provider", "other_record_id",
+                "value", "source_text", "confidence", "status", "decided_value", "decided_quote", "reviewed_by",
+                "reviewed_at", "note", "needs_apply")
+        return {k: cell(i.get(k)) for k in keep}
+
+    def review_item(self, item_id):
+        """one item, with what a reviewer needs to decide: the record (values) or both records (pairs).
+        contact details masked, like python -m src.review show"""
+        from src import review
+        from src.privacy import mask_email, mask_phone, mask_text
+        with self.lock:
+            try:
+                item = review.get(self.meta, item_id)
+            except SystemExit as e:
+                raise HTTPException(404, str(e)) from None
+        out = self._item(item) | {"dataset": item["dataset"], "history": [
+            {k: cell(v) for k, v in h.items()} for h in item["history"]]}
+        if item["kind"] == "value":
+            rec = review.record_of(self.cfg, item) or {}
+            out["record"] = {f: cell(rec.get(f)) for f in ("candidate_name", "location", "company", "title",
+                                                           "skills", "years_experience")
+                             if rec.get(f) not in (None, "", [])}
+            text = rec.get("profile_text") or rec.get("headline")
+            out["record_text"] = mask_text(text) if text else None
+        else:
+            out["records"] = []
+            for p, r in ((item["provider"], item["record_id"]), (item["other_provider"], item["other_record_id"])):
+                n = review.normalized_of(self.cfg, item["dataset"], p, r) or {}
+                out["records"].append({"provider": p, "record_id": r, "name": n.get("candidate_name"),
+                                       "email": mask_email(n.get("email")), "phone": mask_phone(n.get("phone")),
+                                       "company": n.get("company"), "title": n.get("title"),
+                                       "location": n.get("location")})
+        return out
+
+    def review_decide(self, item_id, action, by, value=None, quote=None, note=None):
+        from src import review
+        by = (by or "").strip()
+        if not by:
+            raise HTTPException(400, "who decides? fill in the reviewer's name")
+        actions = {**review.VALUE_ACTIONS, **review.MATCH_ACTIONS, "reopen": None, "note": None}
+        if action not in actions:
+            raise HTTPException(400, f"action must be one of: {', '.join(actions)}")
+        try:
+            with self.lock:
+                if action == "reopen":
+                    review.reopen(self.meta, item_id, by, note or None)
+                elif action == "note":
+                    if not (note or "").strip():
+                        raise HTTPException(400, "write the note")
+                    review.add_note(self.meta, item_id, by, note.strip())
+                else:
+                    item = review.get(self.meta, item_id)
+                    rec = review.record_of(self.cfg, item) if action == "edit" and item["kind"] == "value" else None
+                    review.decide(self.meta, item_id, action, by, (value or "").strip() or None,
+                                  (quote or "").strip() or None, note or None, rec)
+        except SystemExit as e:                  # review.py says why it refuses (a quote not in the record ...)
+            raise HTTPException(400, str(e)) from None
+        return self.review_item(item_id)
+
     def gate(self):
         """the regression gate on the gold sets (python run_eval.py --save)"""
         import contextlib
@@ -489,44 +672,122 @@ class Viewer:
                 return str(path)
         return None
 
-    def start_step(self, dataset, step, redo=False, approve=False):
+    def start_step(self, dataset, step, redo=False, approve=False, options=None):
         if step not in RUNNABLE:
             raise HTTPException(400, f"can't run {step!r} - one of: {', '.join(RUNNABLE)}")
+        options = dict(options or {})
+        if redo and any(o[0] == "--redo" for o in STEP_OPTIONS[step]):   # the old checkboxes, as flags
+            options["--redo"] = True
+        if approve and step == "crawl":
+            options["--approval-bypass"] = True
+        parsed = parse_options(STEP_OPTIONS[step], options, step)
         folder = self.input_folder(dataset) if step in NEEDS_FOLDER else dataset
         if folder is None:
             raise HTTPException(400, f"{step} reads the input folder, and no folder for {dataset!r} was found "
-                                     "(crawl it from the command line once)")
+                                     "(add the dataset again with its folder: New dataset…)")
+        return self._start(dataset, [step], folder, {step: parsed})
+
+    def add_dataset(self, folder, approve=False, run_all=True, options=None):
+        """a dataset the viewer hasn't seen: its folder -> crawl (and with run_all every step, as python run.py)"""
+        from src.crawler.crawler import discover
+        raw = (folder or "").strip()
+        if not raw:
+            raise HTTPException(400, "give the folder with the provider files")
+        path = Path(raw).expanduser()
+        path = (path if path.is_absolute() else ROOT / path).resolve()
+        if not path.is_dir():
+            raise HTTPException(400, f"not a folder: {path}")
+        tables = discover(path, self.cfg.get("crawler", {"file_patterns": ["*.jsonl", "*.csv", "*.json"],
+                                                          "exclude": ["truth.csv", "_*"]}))
+        if not tables:
+            raise HTTPException(400, f"no provider files (*.jsonl, *.csv, *.json) in {path}")
+        dataset = path.name
+        if not re.fullmatch(r"[A-Za-z0-9_.-]+", dataset):
+            raise HTTPException(400, f"the folder's name is the dataset's name: use letters, digits, _ . - "
+                                     f"(not {dataset!r})")
+        if dataset in self.datasets():
+            raise HTTPException(409, f"{dataset} is already here - pick it in the list (its steps run from the graph)")
+        options = dict(options or {})
+        if approve:
+            options["--crawler-approval-bypass"] = True
+        parsed = parse_options(PIPELINE_OPTIONS, options, "run.py")
+        steps = RUNNABLE if run_all else ["crawl"]
+        return self._start(dataset, steps, str(path), {"run.py": parsed}, branches=run_all) | {
+            "providers": {name: len(files) for name, files in sorted(tables.items())}}
+
+    def command(self, step, folder, parsed):
+        """the terminal command that does the same as this job (shown in its log)"""
+        env = "PDI_LOCAL=1 " if self.cfg.get("local_mode") else ""
+        env += "".join(f"{k}={v} " for k, v in parsed["env"].items())
+        if step == "run.py":
+            return f"{env}python run.py --input {folder} " + " ".join(parsed["argv"])
+        mod = "src.export_local" if step == "export" else f"src.pipeline.{step}"
+        argv = list(parsed["argv"])
+        if step == "export" and "--out" not in argv:
+            argv += ["--out", str(self.export_dir / Path(folder).name)]
+        return f"{env}python -m {mod} {folder} " + " ".join(argv)
+
+    def _start(self, dataset, steps, folder, parsed, branches=False):
         with self.job_lock:
             if self.job and self.job["state"] == "running":
                 raise HTTPException(409, f"{self.job['step']} is still running for {self.job['dataset']} - wait for it")
-            self.job = job = {"id": int(time.time() * 1000), "dataset": dataset, "step": step, "redo": redo,
-                              "state": "running", "log": [], "started": time.time(), "seconds": None}
-        threading.Thread(target=self._run_step, args=(job, folder, redo, approve), daemon=True).start()
+            key = next(iter(parsed))
+            self.job = job = {"id": int(time.time() * 1000), "dataset": dataset, "step": steps[0], "steps": steps,
+                              "redo": bool(parsed[key]["kwargs"].get("redo")), "state": "running", "log": [],
+                              "started": time.time(), "seconds": None,
+                              "command": self.command(key, folder, parsed[key]).strip()}
+        threading.Thread(target=self._run_steps, args=(job, folder, parsed, branches), daemon=True).start()
         return self.job_view(0)
 
-    def _run_step(self, job, folder, redo, approve):
+    def _run_steps(self, job, folder, parsed, branches=False):
+        """the steps in order, the same functions python run.py calls. stops at the first one that fails.
+        parsed = {step: options} for one step, or {"run.py": options} for the whole pipeline"""
+        import importlib
         from src import run as R
+        whole = parsed.get("run.py", {"kwargs": {}, "env": {}})
         out = str(self.export_dir / job["dataset"])
-        args = SimpleNamespace(input=folder, out=out, store=None, allow_review=False, max_enrich=None,
-                               crawler_approval_bypass=approve, skip_crawl=False)
+        args = SimpleNamespace(input=folder, out=out, store=None, crawler_approval_bypass=False, skip_crawl=False,
+                               allow_review=False, max_enrich=None)
+        for k, v in whole["kwargs"].items():
+            setattr(args, k, v)
         steps = dict(R.STEPS + [R.CRAWL])
+        env = {**whole["env"], **{k: v for p in parsed.values() for k, v in p["env"].items()}}
+        saved = {k: os.environ.get(k) for k in env}
+        os.environ.update(env)                       # --no-llm / --budget: read from the env, like run.py sets them
         log = LogLines(job)
         try:
             with contextlib.redirect_stdout(log):
-                print(f"=== {job['step']} {job['dataset']}" + (" (redo)" if redo else "") + " ===")
-                if redo and job["step"] not in ("crawl", "land", "export"):
-                    import importlib
-                    res = importlib.import_module(f"src.pipeline.{job['step']}").run(self.cfg, folder, redo=True)
-                else:
-                    res = steps[job["step"]](self.cfg, args)
-                print(f"{job['step']}: {len(res['new'])} done, {len(res['skipped'])} skipped (already done)")
-                for f in res.get("files", []):
-                    print("   " + "  ".join(f"{k}: {v}" for k, v in f.items()))
-                for x in res.get("failed", []):
-                    print(f"   ! {x}")
-                if job["step"] == "export":
-                    print(f"files written to {out}")
-            job["state"] = "failed" if res.get("failed") else "done"
+                print(f"$ {job['command']}")
+                for step in job["steps"]:
+                    job["step"] = step
+                    kw = dict(parsed.get(step, {"kwargs": {}})["kwargs"])
+                    print(f"=== {step} {job['dataset']}" + (" (redo)" if kw.get("redo") else "") + " ===")
+                    if step == "export":
+                        if kw.get("out"):
+                            p = Path(kw["out"]).expanduser()
+                            args.out = str(p if p.is_absolute() else ROOT / p)
+                        res = steps["export"](self.cfg, args)
+                    elif kw:                         # this step's own options -> its run(), as its command does
+                        res = importlib.import_module(f"src.pipeline.{step}").run(self.cfg, folder, **kw)
+                    else:
+                        res = steps[step](self.cfg, args)
+                    print(f"{step}: {len(res['new'])} done, {len(res['skipped'])} skipped (already done)")
+                    for f in res.get("files", []):
+                        print("   " + "  ".join(f"{k}: {v}" for k, v in f.items()))
+                    for x in res.get("failed", []):
+                        print(f"   ! {x}")
+                    if step == "export":
+                        print(f"files written to {args.out}")
+                    if res.get("failed"):            # don't run later steps on half the data
+                        job["state"] = "failed"
+                        return
+                for name, branch in (R.BRANCHES if branches else []):   # like run.py: never fails the job
+                    print(f"=== {name} (branch) ===")
+                    try:
+                        branch(self.cfg, args)
+                    except Exception as e:  # noqa: BLE001
+                        print(f"   !! {name} failed: {type(e).__name__}: {str(e)[:300]} (the output is fine)")
+            job["state"] = "done"
         except SystemExit as e:              # a step that refuses to run says why
             job["log"].append(f"stopped: {e}")
             job["state"] = "failed"
@@ -534,8 +795,15 @@ class Viewer:
             job["log"] += [f"failed: {type(e).__name__}: {e}"] + traceback.format_exc().splitlines()[-8:]
             job["state"] = "failed"
         finally:
+            for k, v in saved.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
             if log.part:
                 job["log"].append(log.part)
+            if len(job["steps"]) > 1 and job["state"] == "done":
+                job["step"] = f"{job['steps'][0]} → {job['steps'][-1]}"
             job["seconds"] = round(time.time() - job["started"], 1)
 
     # -------------------------------------------------------------- deleting a dataset (src/purge.py)
@@ -563,7 +831,7 @@ class Viewer:
         j = self.job
         if j is None:
             return {"state": "none"}
-        return {k: j[k] for k in ("id", "dataset", "step", "redo", "state", "seconds")} | {
+        return {k: j.get(k) for k in ("id", "dataset", "step", "steps", "redo", "state", "seconds", "command")} | {
             "log": j["log"][since:], "lines": len(j["log"])}
 
     def rows(self, dataset, node, output):
@@ -647,11 +915,37 @@ def create_app(viewer):
             raise HTTPException(404, f"no dataset {dataset!r}")
         return viewer.apply_review(dataset)
 
-    @app.post("/api/steps/run")
-    def run_step(dataset: str, step: str, redo: bool = False, approve: bool = False):
+    @app.get("/api/review/items")
+    def review_items(dataset: str, status: str = "pending", kind: str | None = None, reason: str | None = None,
+                     offset: int = Query(0, ge=0), limit: int = Query(20, ge=1, le=200)):
         if dataset not in viewer.datasets():
             raise HTTPException(404, f"no dataset {dataset!r}")
-        return viewer.start_step(dataset, step, redo, approve)
+        return viewer.review_items(dataset, status, kind, reason, offset, limit)
+
+    @app.get("/api/review/item")
+    def review_item(id: int):
+        return viewer.review_item(id)
+
+    @app.post("/api/review/decide")
+    def review_decide(id: int = Body(...), action: str = Body(...), by: str = Body(""), value: str | None = Body(None),
+                      quote: str | None = Body(None), note: str | None = Body(None)):
+        return viewer.review_decide(id, action, by, value, quote, note)
+
+    @app.post("/api/steps/run")
+    def run_step(dataset: str, step: str, redo: bool = False, approve: bool = False,
+                 options: dict | None = Body(None, embed=True)):
+        if dataset not in viewer.datasets():
+            raise HTTPException(404, f"no dataset {dataset!r}")
+        return viewer.start_step(dataset, step, redo, approve, options)
+
+    @app.get("/api/steps/options")
+    def step_options():
+        return options_view()
+
+    @app.post("/api/datasets/add")
+    def add_dataset(folder: str, approve: bool = False, run_all: bool = True,
+                    options: dict | None = Body(None, embed=True)):
+        return viewer.add_dataset(folder, approve, run_all, options)
 
     @app.get("/api/job")
     def job(since: int = Query(0, ge=0)):

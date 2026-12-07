@@ -26,12 +26,25 @@ The test datasets in `synthetic_data/` are in the repo. `python scripts/generate
 - **Your own key, any OpenAI-compatible API:** set `LLM_BASE_URL`, `LLM_API_KEY` and `LLM_MODEL` (in the shell or `.env`); no config edits. Optional: `LLM_PRICE_IN` / `LLM_PRICE_OUT` (USD per 1M tokens) so the spending limit counts it ([docs/LLM.md](docs/LLM.md)).
 - **`--local`** (or `PDI_LOCAL=1` in `.env`): Postgres + pgvector come from the `pgserver` pip package, with step outputs and raw copies in `out/`, so no Docker or MinIO is needed ([docs/STORAGE.md](docs/STORAGE.md)). The other tools take `--local` too.
 
+## Or run it from a web page (DAG viewer)
+
+```bash
+python -m src.dag_viewer --local        # opens http://127.0.0.1:8020 (without --local: the Docker storage)
+```
+
+1. Click **New dataset…** and paste the folder with the provider files (absolute, or relative to the project, e.g. `synthetic_data/<dataset>`). The folder's name becomes the dataset's name.
+2. Keep **run the whole pipeline** on (the same as `python run.py --input <folder>`). Under **options** set `run.py`'s arguments, e.g. tick `--crawler-approval-bypass` to skip the mapping review, or `--max-enrich 500`; the page shows the command they make.
+3. Click **▶ Add and run**. The log shows live; when it ends the graph shows every step, and the two files are in `out/<dataset>/`.
+
+From then on any single step can be re-run from the graph, with its own command-line options (`--redo`, `--provider`, `--max-enrich`, `--method rules` …), and the dataset can be deleted from the page ([docs/DAG_VIEWER.md](docs/DAG_VIEWER.md)).
+
 ## With Docker
 
 ```bash
 docker compose up -d                                     # postgres (port 5433) + minio
 python -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt
 python run.py --input <folder> --crawler-approval-bypass
+python -m src.dag_viewer                                 # or from the web page, on the Docker storage
 ```
 
 ## Commands
@@ -46,8 +59,8 @@ python run.py --delete <dataset> [--dry-run] [--yes] # remove a dataset from eve
 python run.py --delete all --yes                     # every dataset + the LLM cache
 
 python -m src.export_local <dataset> --out out/      # write the two files again from the destination
-python -m src.review list <dataset>                  # the human review queue
-python -m src.dag_viewer                             # the pipeline as a graph; run steps, see every output
+python -m src.review list <dataset>                  # the human review queue (or decide in the DAG viewer)
+python -m src.dag_viewer                             # the pipeline as a graph; add a dataset, run steps, see every output
 python -m src.api                                    # search web page + API
 python -m src.mcp_server                             # agent access (MCP)
 python run_eval.py                                   # regression gate: exit 1 if a score drops
