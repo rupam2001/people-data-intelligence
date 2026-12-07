@@ -81,6 +81,12 @@
   button.ok { color: var(--done); }
   .st-pending { color: var(--partial); } .st-accepted, .st-same, .st-edited { color: var(--done); }
   .st-rejected, .st-different { color: var(--warn); }
+  .chain { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+  .chip { display: grid; gap: 2px; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--line, #ddd);
+          border-left: 4px solid var(--never); min-width: 120px; font-size: 12px; background: #fff; }
+  .chip.ok { border-left-color: var(--done); } .chip.behind { border-left-color: var(--partial); }
+  .chip.next { border-left-color: var(--warn); box-shadow: 0 0 0 2px #fde2e2; }
+  .chip button { margin-top: 4px; font-size: 12px; padding: 2px 6px; }
   .addform { display: grid; gap: 8px; max-width: 760px; }
   .addform input[type=text] { width: 100%; padding: 6px 8px; font: inherit; }
   #job .running { color: var(--partial); } #job .done { color: var(--done); } #job .failed { color: var(--warn); }
@@ -298,25 +304,72 @@ function evalButtons() {
   return el("div", { class: "evalbox" }, el("div", { class: "toolbar" }, run, gate), result);
 }
 // review queue: decide items here (the same as python -m src.review accept / reject / edit / same / different),
-// then apply the decisions (python -m src.review apply <dataset>)
+// then get them into the output: step by step, or all at once (python -m src.review apply <dataset> --out ...)
 function reviewButtons() {
-  const result = el("pre", { class: "meta evalout" });
-  const go = el("button", { type: "button", text: "Apply decisions" });
-  go.addEventListener("click", async () => {
-    go.disabled = true; result.textContent = "re-running from the step that needs it...";
-    try {
-      const r = await post("/api/review/apply?dataset=" + encodeURIComponent(state.dag.dataset));
-      result.textContent = r.log.join("\n");
-      await loadDag();
-    } catch (e) { result.textContent = "failed: " + e.message; }
-    go.disabled = false;
-  });
-  return el("div", { class: "evalbox" }, reviewPanel(),
-    el("div", { class: "toolbar" }, go,
-      el("span", { class: "meta", text: "decisions change the output once applied (or on the next run)" })), result);
+  const prog = decisionProgress();
+  return el("div", { class: "evalbox" }, reviewPanel(prog.refresh), prog.box);
 }
 
-function reviewPanel() {
+// which steps still have to run for the decisions to reach the output files, and the decisions waiting
+function decisionProgress() {
+  const box = el("div", { class: "rvpanel" });
+  async function refresh() {
+    let p;
+    try { p = await getJSON("/api/review/progress?dataset=" + encodeURIComponent(state.dag.dataset)); }
+    catch (e) { box.replaceChildren(el("p", { class: "error", text: e.message })); return; }
+    const running = () => box.querySelectorAll("button").forEach(b => b.disabled = true);
+    const chips = p.steps.map(s => {
+      const chip = el("div", { class: "chip " + (s.behind ? (s.step === p.next ? "next" : "behind") : "ok") },
+        el("strong", { text: s.step }),
+        el("span", { class: "meta", text: s.behind ? s.why : "up to date" }));
+      if (s.behind) {
+        const b = el("button", { type: "button", text: s.step === p.next ? `▶ Run ${s.step}` : "▶ run" });
+        b.title = s.step === p.next ? "the next step to run" : "runs now, but the steps before it are behind too";
+        b.addEventListener("click", async () => {
+          running();
+          try { showJob(await post("/api/steps/run?" + new URLSearchParams({ dataset: state.dag.dataset, step: s.step }), { options: {} }), true); }
+          catch (e) { alert(e.message); refresh(); }
+        });
+        chip.append(b);
+      }
+      return chip;
+    });
+    const all = el("button", { type: "button", text: p.next ? `▶ Apply all (${p.next} → export)` : "Apply all" });
+    all.disabled = !p.next;
+    all.addEventListener("click", async () => {
+      running();
+      try { showJob(await post("/api/review/apply?dataset=" + encodeURIComponent(state.dag.dataset)), true); }
+      catch (e) { alert(e.message); refresh(); }
+    });
+    const w = p.waiting;
+    const list = w.length
+      ? el("table", { class: "rvtable" },
+          el("thead", {}, el("tr", {}, ...["item", "decision", "by", "record", "field / pair", "decided", "waiting for"].map(h => el("th", { text: h })))),
+          el("tbody", {}, ...w.slice(0, 50).map(i => el("tr", {},
+            el("td", { text: "#" + i.id }),
+            el("td", { class: "st-" + i.status, text: i.status + (i.decided_value ? ` → ${i.decided_value}` : "") }),
+            el("td", { text: i.reviewed_by || "" }),
+            el("td", { text: `${i.provider}/${i.record_id}` }),
+            el("td", { text: i.kind === "value" ? i.field : `~ ${i.other_provider}/${i.other_record_id}` }),
+            el("td", { text: i.decided_at || "" }),
+            el("td", {}, el("strong", { text: i.waiting_for }))))))
+      : el("p", { class: "meta", text: "Every decision is in the output files." });
+    box.replaceChildren(
+      el("div", { class: "toolbar" }, el("strong", { text: "Decisions → output" }),
+        el("span", { class: "meta", text: p.next
+          ? "run the steps one by one (▶ on the next one), or all at once"
+          : "nothing to run" })),
+      el("div", { class: "chain" }, ...chips),
+      el("div", { class: "toolbar" }, all, el("span", { class: "meta",
+        text: "= python -m src.review apply <dataset> --out out/<dataset>: from the first step that's behind through export" })),
+      el("div", { class: "meta", text: w.length ? `Not in the output files yet: ${w.length} decision(s)` + (w.length > 50 ? " (first 50)" : "") : "" }),
+      list);
+  }
+  refresh();
+  return { box, refresh };
+}
+
+function reviewPanel(onDecided = () => {}) {
   const rv = { status: "pending", kind: "", reason: "", offset: 0, limit: 15, items: [], current: null };
   const who = el("input", { type: "text", placeholder: "your name", size: 16,
                             value: localStorage.getItem("pdi-reviewer") || "" });
@@ -387,6 +440,7 @@ function reviewPanel() {
         await post("/api/review/decide", { id, action, by: who.value.trim(), note: note.value.trim() || null, ...extra });
         await load(action === "reopen" || action === "note" ? null : id);
         if (action === "reopen" || action === "note") open(id);
+        if (action !== "note") onDecided();          // the decision now waits for its steps
       } catch (e) {
         msg.className = "error"; msg.textContent = e.message;
         card.querySelectorAll("button").forEach(b => b.disabled = false);

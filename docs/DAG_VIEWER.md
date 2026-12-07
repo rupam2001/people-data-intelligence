@@ -108,12 +108,27 @@ values or pairs, the reason). Click an item to see what's needed to decide it, t
 - After a decision the next pending item opens. A decided item can be **reopened**; a note can be added to any item.
 - It uses the same functions as `python -m src.review accept / reject / edit / same / different / reopen / note`, so
   the rules are the same: an edit's quote must be words the record really says, and the full history is kept.
-- **Apply decisions** puts them into the output (re-runs from the step that needs it, through publish), the same
-  as `python -m src.review apply <dataset>`. Otherwise the next run applies them. Decisions survive reprocessing.
+
+**Decisions → output** (below the panel) shows how far the decisions have got:
+
+- One box per step, enrich → normalize → resolve → profiles → embed → publish → export: green = up to date, orange =
+  behind (and why: "2 value decision(s) to apply", "enrich ran after it", "publish ran after the files were
+  written"), red outline = the **next** step to run.
+- **Not in the output files yet:** every decision (or reopen) that hasn't reached `matches.csv` / `enriched.jsonl`,
+  with the step it waits for. Value decisions start at enrich, pair decisions at resolve.
+- **Step by step:** **▶ Run** on a box runs that one step (the same as **Run this step** on its node). The list
+  moves on as each step runs. enrich redoes only the decided records (no LLM call), resolve redoes itself when a pair
+  decision waits, the later steps only redo what changed.
+- **All at once:** **▶ Apply all** runs from the first step that's behind through **export**, as a background job
+  with a live log, the same as `python -m src.review apply <dataset> --out out/<dataset>`.
+- Not applied, a decision is still kept: the next run applies it. Decisions survive reprocessing.
+
+A step counts as behind when the step before it ran later (the same rule the steps use to skip work); export when
+its files are older than the last publish.
 
 API: `GET /api/review/items?dataset=&status=&kind=&reason=&offset=&limit=`, `GET /api/review/item?id=`,
 `POST /api/review/decide` with JSON `{"id": 21, "action": "edit", "by": "<name>", "value": "...", "quote": "...", "note": "..."}`
-(actions: accept, reject, edit, same, different, reopen, note).
+(actions: accept, reject, edit, same, different, reopen, note). `GET /api/review/progress?dataset=` (steps behind + decisions waiting), `POST /api/review/apply?dataset=` (the Apply all job).
 
 ## Deleting a dataset
 

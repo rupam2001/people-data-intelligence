@@ -33,7 +33,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from decimal import Decimal
 import webbrowser
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 
 import psycopg
 from fastapi import Body, FastAPI, HTTPException, Query
@@ -555,13 +555,92 @@ class Viewer:
                 save(self.cfg, "run", dataset, r)
         return {"dataset": dataset, "summary": summary(r)}
 
-    def apply_review(self, dataset):
-        """decisions -> the output (python -m src.review apply <dataset>)"""
+    # -------------------------------------------------------------- review decisions -> the output
+    # a step is behind when the step before it ran later (the same rule the steps use to skip work), enrich when value
+    # decisions wait, resolve when pair decisions wait, export when its files are older than the last publish
+    CHAIN = ["enrich", "normalize", "resolve", "profiles", "embed", "publish", "export"]
+    STAMP = {"enrich": "enriched_at", "normalize": "normalized_at", "resolve": "resolved_at",
+             "profiles": "profiled_at", "embed": "embedded_at", "publish": "published_at"}
+    DECISION_EVENTS = ("accepted", "rejected", "edited", "same", "different", "reopened")
+
+    def decision_progress(self, dataset):
+        """-> {steps: [{step, behind, why, last}], next, waiting: [decided items not in the output files yet]}"""
         from src import review
-        lines = []
         with self.lock:
-            done = review.apply(self.cfg, dataset, log=lines.append)
-        return {"dataset": dataset, "applied": done, "log": lines}
+            files = self.query(self.meta, "SELECT provider, merged_at, enriched_at, normalized_at, resolved_at, "
+                                          "profiled_at, embedded_at, published_at FROM raw_files WHERE dataset=%s",
+                               (dataset,))
+            items = review._rows(self.meta, review.SELECT + " WHERE dataset=%s AND (needs_apply OR status = ANY(%s))",
+                                 (dataset, sorted(review.DECIDED)))
+        waiting_values = sum(1 for i in items if i["needs_apply"] and i["kind"] == "value")
+        waiting_pairs = sum(1 for i in items if i["needs_apply"] and i["kind"] == "match")
+        matches_csv = self.export_dir / dataset / "matches.csv"
+        exported = (datetime.fromtimestamp(matches_csv.stat().st_mtime).astimezone()
+                    if matches_csv.exists() else None)
+
+        def oldest(col, provider=None):          # every file (of the provider) must be past the time: the earliest
+            vals = [f[col] for f in files if provider is None or f["provider"] == provider]
+            return None if not vals or any(v is None for v in vals) else min(vals)
+
+        def newest(col):
+            vals = [f[col] for f in files if f[col] is not None]
+            return max(vals) if vals else None
+
+        def behind(a, b):                                    # per file: b ran before a (or never)
+            return any(f[a] is not None and (f[b] is None or f[b] < f[a]) for f in files)
+
+        why = {
+            "enrich": (f"{waiting_values} value decision(s) to apply" if waiting_values else
+                       "merge ran after it" if behind("merged_at", "enriched_at") else None),
+            "normalize": "enrich ran after it" if behind("enriched_at", "normalized_at") else None,
+            "resolve": (f"{waiting_pairs} pair decision(s) to apply" if waiting_pairs else
+                        "normalize ran after it" if behind("normalized_at", "resolved_at") else None),
+            "profiles": "resolve ran after it" if behind("resolved_at", "profiled_at") else None,
+            "embed": "profiles ran after it" if behind("profiled_at", "embedded_at") else None,
+            "publish": ("profiles / embed ran after it" if behind("profiled_at", "published_at")
+                        or behind("embedded_at", "published_at") else None),
+            "export": ("no files yet" if exported is None and newest("published_at") else
+                       "publish ran after the files were written"
+                       if exported and newest("published_at") and exported < newest("published_at") else None),
+        }
+        last = {s: cell(oldest(c)) for s, c in self.STAMP.items()} | {"export": cell(exported)}
+        steps = [{"step": s, "behind": bool(why[s]), "why": why[s], "last": last[s]} for s in self.CHAIN]
+        nxt = next((s["step"] for s in steps if s["behind"]), None)
+        done_at = {s: oldest(c) for s, c in self.STAMP.items()} | {"export": exported}
+
+        def at(i):                                           # when the decision (or the reopen) was made
+            if i["reviewed_at"] is not None:                 # exact (the database's clock)
+                return i["reviewed_at"]
+            ts = [datetime.fromisoformat(h["at"]) for h in i["history"]
+                  if h.get("event") in self.DECISION_EVENTS and h.get("at")]
+            # a reopen: the history keeps whole seconds - count from the end of that second, never too early
+            return max(ts) + timedelta(seconds=1) if ts else datetime.min.replace(tzinfo=timezone.utc)
+
+        waiting = []
+        for i in items:
+            entry = "enrich" if i["kind"] == "value" else "resolve"
+            if i["needs_apply"]:
+                stage = entry
+            else:                                            # the first step after it that hasn't run since
+                t = at(i)
+                # enrich / normalize work per provider (an unchanged provider isn't redone): the item's own files
+                mine = {s: oldest(c, i["provider"]) for s, c in self.STAMP.items() if s in ("enrich", "normalize")}
+                stage = next((s for s in self.CHAIN[self.CHAIN.index(entry) + 1:]
+                              if (mine.get(s) or done_at[s]) is None or (mine.get(s) or done_at[s]) < t), None)
+            if stage:
+                waiting.append(self._item(i) | {"waiting_for": stage, "decided_at": cell(at(i))})
+        waiting.sort(key=lambda w: (self.CHAIN.index(w["waiting_for"]), w["id"]))
+        return {"dataset": dataset, "steps": steps, "next": nxt, "waiting": waiting}
+
+    def apply_review(self, dataset):
+        """decisions -> the output files: a background job from the first step that's behind through export,
+        the same as python -m src.review apply <dataset> --out out/<dataset>"""
+        prog = self.decision_progress(dataset)
+        if not prog["next"]:
+            raise HTTPException(400, "nothing to apply: every decision is already in the output files")
+        steps = self.CHAIN[self.CHAIN.index(prog["next"]):]
+        empty = {"kwargs": {}, "env": {}, "argv": []}
+        return self._start(dataset, steps, dataset, {"review": empty})
 
     # -------------------------------------------------------------- deciding review items (src/review.py)
     # the same functions as python -m src.review accept / reject / edit / same / different / reopen / note, so the
@@ -721,6 +800,8 @@ class Viewer:
         env += "".join(f"{k}={v} " for k, v in parsed["env"].items())
         if step == "run.py":
             return f"{env}python run.py --input {folder} " + " ".join(parsed["argv"])
+        if step == "review":
+            return f"{env}python -m src.review apply {folder} --out {self.export_dir / Path(folder).name}"
         mod = "src.export_local" if step == "export" else f"src.pipeline.{step}"
         argv = list(parsed["argv"])
         if step == "export" and "--out" not in argv:
@@ -908,6 +989,12 @@ def create_app(viewer):
         if dataset not in viewer.datasets():
             raise HTTPException(404, f"no dataset {dataset!r}")
         return viewer.evaluate(dataset)
+
+    @app.get("/api/review/progress")
+    def review_progress(dataset: str):
+        if dataset not in viewer.datasets():
+            raise HTTPException(404, f"no dataset {dataset!r}")
+        return viewer.decision_progress(dataset)
 
     @app.post("/api/review/apply")
     def apply_review(dataset: str):

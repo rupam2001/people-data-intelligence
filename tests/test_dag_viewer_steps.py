@@ -282,8 +282,60 @@ def test_review_pair_same_or_different_then_apply(viewer, pipeline):
     assert it["status"] == "different" and it["needs_apply"]
     done = viewer.review_items(pipeline.input.name, "decided", None, None, 0, 50)
     assert any(i["id"] == pair["id"] for i in done["items"])
-    viewer.apply_review(pipeline.input.name)                                # the decision goes into the output
+    viewer.apply_review(pipeline.input.name)                                # a background job now
+    assert wait(viewer, 300)["state"] == "done"
     assert viewer.review_item(pair["id"])["needs_apply"] is False
+
+
+# ------------------------------------------------------------------ decisions -> the output: step by step or all
+
+def waiting_for(viewer, pipeline, item_id):
+    p = viewer.decision_progress(pipeline.input.name)
+    return p, next((w["waiting_for"] for w in p["waiting"] if w["id"] == item_id), None)
+
+
+def test_a_decision_shows_which_step_must_run_next_one_by_one(viewer, pipeline):
+    name = pipeline.input.name
+    _, item = first_item(viewer, pipeline, "value")
+    viewer.review_decide(item["id"], "reject", by="tester")
+    p, stage = waiting_for(viewer, pipeline, item["id"])
+    assert stage == "enrich" and p["next"] == "enrich"
+    assert next(s for s in p["steps"] if s["step"] == "enrich")["why"].endswith("value decision(s) to apply")
+    seen = []
+    for step in ["enrich", "normalize", "resolve", "profiles", "embed", "publish", "export"]:
+        viewer.start_step(name, step)                                       # the person runs them one by one
+        assert wait(viewer, 300)["state"] == "done", step
+        p, stage = waiting_for(viewer, pipeline, item["id"])
+        seen.append(stage)
+    assert seen == ["normalize", "resolve", "profiles", "embed", "publish", "export", None]
+    assert p["next"] is None and not any(s["behind"] for s in p["steps"])
+    rows = (viewer.export_dir / name / "enriched.jsonl").read_text()
+    assert item["record_id"] in rows                                         # the files were written again
+    with pytest.raises(HTTPException) as e:
+        viewer.apply_review(name)                                           # nothing left to apply
+    assert e.value.status_code == 400 and "nothing to apply" in e.value.detail
+
+
+def test_apply_all_runs_from_the_first_step_behind_through_export(viewer, pipeline):
+    name = pipeline.input.name
+    _, item = first_item(viewer, pipeline, "value")
+    viewer.review_decide(item["id"], "accept", by="tester")
+    j = viewer.apply_review(name)
+    assert j["steps"] == ["enrich", "normalize", "resolve", "profiles", "embed", "publish", "export"]
+    assert "src.review apply" in j["command"]
+    assert wait(viewer, 300)["state"] == "done"
+    p, stage = waiting_for(viewer, pipeline, item["id"])
+    assert stage is None and p["next"] is None
+
+
+def test_a_reopen_also_has_to_reach_the_output(viewer, pipeline):
+    _, item = first_item(viewer, pipeline, "value")
+    viewer.review_decide(item["id"], "accept", by="tester")
+    viewer.apply_review(pipeline.input.name)
+    assert wait(viewer, 300)["state"] == "done"
+    viewer.review_decide(item["id"], "reopen", by="tester")                 # undoing it changes the output too
+    _, stage = waiting_for(viewer, pipeline, item["id"])
+    assert stage == "enrich"
 
 
 # ------------------------------------------------------------------ deleting the dataset (last: it removes it)
