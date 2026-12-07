@@ -1,0 +1,21 @@
+# python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# secrets
+.env
+
+# run outputs: step data, local postgres, exported files (run.py --out defaults to out/)
+out/
+airflow/logs/*
+!airflow/logs/.gitkeep
+
+# the assignment brief: kept locally, not part of the repo
+requirements/
+
+# editors / os
+.DS_Store
+.idea/
+.vscode/

@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>People Data Intelligence people search</title>
+<style>
+  :root { --ink:#1f2328; --muted:#656d76; --line:#d8dee4; --bg:#f6f8fa; --accent:#0b62d6; --chip:#eef2f7; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--bg); }
+  header { background: #fff; border-bottom: 1px solid var(--line); padding: 14px 24px; display: flex; align-items: baseline; gap: 16px; }
+  header h1 { font-size: 18px; margin: 0; }
+  #status { color: var(--muted); font-size: 12px; }
+  main { display: grid; grid-template-columns: 300px 1fr; gap: 20px; padding: 20px 24px; max-width: 1400px; }
+  form, .panel { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 16px; }
+  form { align-self: start; position: sticky; top: 16px; }
+  label { display: block; font-size: 12px; color: var(--muted); margin: 12px 0 4px; }
+  input[type=text], input[type=number], select { width: 100%; padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; font: inherit; }
+  #q { font-size: 15px; }
+  .datasets label { display: flex; gap: 6px; align-items: center; color: var(--ink); font-size: 13px; margin: 4px 0; }
+  .datasets .count { color: var(--muted); margin-left: auto; }
+  button { margin-top: 16px; width: 100%; padding: 9px; border: 0; border-radius: 6px; background: var(--accent); color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+  .row { display: flex; gap: 8px; } .row > div { flex: 1; }
+  #summary { color: var(--muted); margin: 0 0 10px; min-height: 20px; }
+  .warn { color: #9a6700; }
+  .error { color: #cf222e; }
+  .result { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; margin-bottom: 10px; cursor: pointer; }
+  .result:hover, .result.active { border-color: var(--accent); }
+  .result .top { display: flex; gap: 10px; align-items: baseline; }
+  .result .title { font-weight: 600; font-size: 15px; }
+  .result .score { margin-left: auto; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .meta { color: var(--muted); }
+  .chips { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 4px; }
+  .chip { background: var(--chip); border-radius: 10px; padding: 1px 8px; font-size: 12px; }
+  .why { margin-top: 6px; font-size: 12px; color: var(--muted); }
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+  #detail h2 { margin: 0 0 4px; font-size: 17px; }
+  #detail table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 12px; }
+  #detail th, #detail td { text-align: left; border-bottom: 1px solid var(--line); padding: 5px 6px; vertical-align: top; }
+  #detail th { color: var(--muted); font-weight: 500; }
+  #detail dl { display: grid; grid-template-columns: 120px 1fr; gap: 3px 10px; margin: 10px 0; }
+  #detail dt { color: var(--muted); }
+  #detail .note { font-size: 12px; color: var(--muted); margin-top: 10px; }
+  .primary { font-weight: 600; }
+  @media (max-width: 1000px) { main, .layout { grid-template-columns: 1fr; } form { position: static; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>People search</h1>
+  <span id="status">connecting…</span>
+</header>
+<main>
+  <form id="form">
+    <label for="q">Search</label>
+    <input id="q" type="text" placeholder="e.g. senior java engineer" autofocus>
+
+    <label>Datasets</label>
+    <div class="datasets" id="datasets"><span class="meta">loading…</span></div>
+
+    <div class="row">
+      <div><label for="city">City</label><input id="city" type="text" placeholder="e.g. Bengaluru"></div>
+      <div><label for="seniority">Seniority</label>
+        <select id="seniority"><option value="">any</option><option>junior</option><option>mid</option><option>senior</option><option>lead</option></select></div>
+    </div>
+    <label for="skills">Skills (all must match, comma separated)</label>
+    <input id="skills" type="text" placeholder="e.g. kafka, python">
+    <div class="row">
+      <div><label for="mode">Ranking</label>
+        <select id="mode"><option value="hybrid">hybrid</option><option value="vector">vector only</option><option value="keyword">keyword only</option></select></div>
+      <div><label for="limit">Results</label><input id="limit" type="number" min="1" max="100" value="20"></div>
+    </div>
+    <button type="submit">Search</button>
+  </form>
+
+  <section>
+    <p id="summary"></p>
+    <div class="layout">
+      <div id="results"></div>
+      <div id="detail" class="panel" hidden></div>
+    </div>
+  </section>
+</main>
+
+<script>
+// all text from the data goes in with textContent (never innerHTML): record text is untrusted
+const $ = (id) => document.getElementById(id);
+
+function el(tag, attrs = {}, ...children) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") n.className = v; else if (k === "text") n.textContent = v; else n.setAttribute(k, v);
+  }
+  for (const c of children) if (c != null) n.append(c);
+  return n;
+}
+
+async function getJSON(url) {
+  const r = await fetch(url);
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    const d = body.detail;
+    throw new Error(typeof d === "string" ? d : (Array.isArray(d) ? d.map(x => x.msg).join(", ") : r.statusText));
+  }
+  return body;
+}
+
+async function loadStatus() {
+  try {
+    const h = await getJSON("/health");
+    $("status").textContent = `${h.datasets} dataset(s) · ${h.destination} · embeddings: ${h.embedding}`;
+  } catch (e) { $("status").textContent = "server not reachable: " + e.message; }
+  try {
+    const d = await getJSON("/datasets");
+    const box = $("datasets");
+    box.replaceChildren();
+    const all = el("input", { type: "checkbox", id: "ds-all", checked: "" });
+    box.append(el("label", {}, all, el("span", { text: "All (*)" })));
+    for (const x of d.datasets) {
+      const cb = el("input", { type: "checkbox", class: "ds", value: x.dataset });
+      cb.addEventListener("change", () => { if (cb.checked) all.checked = false; });
+      box.append(el("label", {}, cb, el("span", { text: x.dataset.replace(/^dataset_/, "") }),
+                    el("span", { class: "count", text: x.people })));
+    }
+    all.addEventListener("change", () => { if (all.checked) document.querySelectorAll(".ds").forEach(c => c.checked = false); });
+  } catch (e) { $("datasets").textContent = e.message; }
+}
+
+function datasetParam() {
+  if ($("ds-all") && $("ds-all").checked) return "*";
+  const picked = [...document.querySelectorAll(".ds:checked")].map(c => c.value);
+  return picked.length ? picked.join(",") : "*";
+}
+
+async function search(ev) {
+  ev && ev.preventDefault();
+  const p = new URLSearchParams({ dataset: datasetParam(), limit: $("limit").value || 20, mode: $("mode").value });
+  for (const k of ["q", "city", "seniority", "skills"]) if ($(k).value.trim()) p.set(k, $(k).value.trim());
+  $("summary").textContent = "searching…";
+  $("summary").className = "";
+  try {
+    const r = await getJSON("/search?" + p);
+    const filters = Object.entries(r.filters).map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(", ") : v}`).join(" · ");
+    $("summary").textContent = `${r.count} result(s) · ${r.mode}` + (filters ? ` · ${filters}` : "") +
+      ` · in ${r.datasets.length} dataset(s)`;
+    for (const w of r.warnings) $("summary").append(el("div", { class: "warn", text: w }));
+    showResults(r.results);
+  } catch (e) {
+    $("summary").textContent = e.message;
+    $("summary").className = "error";
+    $("results").replaceChildren();
+  }
+}
+
+function showResults(results) {
+  const box = $("results");
+  box.replaceChildren();
+  for (const r of results) {
+    const why = Object.entries(r.why).filter(([k]) => k !== "filters")
+      .map(([k, v]) => `${k.replace("_", " ")} ${v}`).join(" · ");
+    const card = el("div", { class: "result" },
+      el("div", { class: "top" },
+        el("span", { class: "title", text: r.title || "(no title)" }),
+        el("span", { class: "meta", text: r.name || "" }),
+        el("span", { class: "score", text: r.score ? r.score.toFixed(4) : "" })),
+      el("div", { class: "meta", text: [r.company, r.location, r.seniority, r.years_experience != null ? r.years_experience + " yrs" : null,
+                                        r.dataset.replace(/^dataset_/, "")].filter(Boolean).join(" · ") }),
+      el("div", { class: "chips" }, ...(r.skills || []).map(s => el("span", { class: "chip", text: s }))),
+      why ? el("div", { class: "why", text: "why: " + why }) : null);
+    card.addEventListener("click", () => {
+      document.querySelectorAll(".result.active").forEach(c => c.classList.remove("active"));
+      card.classList.add("active");
+      showPerson(r.person_id);
+    });
+    box.append(card);
+  }
+}
+
+async function showPerson(id) {
+  const d = $("detail");
+  d.hidden = false;
+  d.replaceChildren(el("p", { class: "meta", text: "loading…" }));
+  try {
+    const { person: p, facts, note } = await getJSON("/people/" + encodeURIComponent(id));
+    const dl = el("dl");
+    for (const [k, v] of [["email", p.email], ["phone", p.phone], ["location", p.location], ["company", p.company],
+                          ["seniority", p.seniority], ["years", p.years_experience], ["skills", (p.skills || []).join(", ")],
+                          ["providers", (p.providers || []).join(", ") + ` (${p.record_count} records)`],
+                          ["disagree on", (p.conflicts || []).join(", ")], ["updated", p.last_updated]]) {
+      if (v != null && v !== "") dl.append(el("dt", { text: k }), el("dd", { text: String(v) }));
+    }
+    const table = el("table", {}, el("tr", {}, ...["field", "value", "source", "method", "quoted from the record"].map(h => el("th", { text: h }))));
+    for (const f of facts) {
+      table.append(el("tr", { class: f.is_primary ? "primary" : "" },
+        el("td", { text: f.field }), el("td", { text: f.value }),
+        el("td", { text: `${f.source_provider} ${f.source_record_id}` }),
+        el("td", { text: f.method + (f.model ? ` (${f.model})` : "") }),
+        el("td", { text: f.source_text || "" })));
+    }
+    d.replaceChildren(
+      el("h2", { text: p.name || p.person_id }),
+      el("div", { class: "meta", text: `${p.title || ""} · ${p.person_id} · ${p.dataset}` }),
+      dl,
+      p.summary ? el("p", { text: p.summary }) : null,
+      el("div", { class: "meta", text: "Facts (bold = the value shown in the profile)" }),
+      table,
+      el("p", { class: "note", text: note }));
+  } catch (e) { d.replaceChildren(el("p", { class: "error", text: e.message })); }
+}
+
+$("form").addEventListener("submit", search);
+loadStatus();
+</script>
+</body>
+</html>

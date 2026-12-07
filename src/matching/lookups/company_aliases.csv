@@ -1,0 +1,39 @@
+alias,canonical
+# REFERENCE DATA: the companies are made up, so only a company master list can say that "PayLattice" is now
+# "Lattice Payments" or that "ADS" is Arcadia Data Systems. this list is taken from the generator's company list
+# (scripts/gen_pools.py) as a stand-in for that - company scores are optimistic because of it.
+# companies not listed here only get the generic rules (legal suffixes, capitalisation).
+# keys are matched after lowercasing and dropping punctuation and legal suffixes (pvt ltd, ltd, llp, inc ...)
+nimbus,Nimbus Analytics
+nimbus analytics india,Nimbus Analytics
+cobalt systems,Cobalt Digital
+cobalt digital solutions,Cobalt Digital
+orbitron,Orbitron Labs
+orbitronlabs,Orbitron Labs
+tessellate,Tessellate Software
+tessellate software services,Tessellate Software
+bluepeak,Bluepeak Technologies
+bluepeak tech,Bluepeak Technologies
+quantiva,Quantiva Consulting
+saffron pay,Saffron Fintech
+paylattice,Lattice Payments
+lattice,Lattice Payments
+lattice payments india,Lattice Payments
+shophelix,Helix Retail Tech
+helix retail,Helix Retail Tech
+helix retail technologies,Helix Retail Tech
+kestrel,Kestrel Logistics Tech
+kestrel logistics,Kestrel Logistics Tech
+indigobyte,Indigo Byte Solutions
+ibs,Indigo Byte Solutions
+maple leaf infotech,Mapleleaf Infotech
+zenith cloud,Zenith Cloudworks
+riverstone health,Riverstone Health Tech
+riverstone healthtech,Riverstone Health Tech
+vayu,Vayu Mobility
+arcadia data,Arcadia Data Systems
+ads,Arcadia Data Systems
+pinecrest,Pinecrest Software Services
+pinecrest software,Pinecrest Software Services
+monsoon,Monsoon Games
+monsoon games studio,Monsoon Games

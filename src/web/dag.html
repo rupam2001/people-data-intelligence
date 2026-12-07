@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>People Data Intelligence pipeline DAG</title>
+<style>
+  :root { --ink:#1f2328; --muted:#656d76; --line:#d8dee4; --bg:#f6f8fa; --accent:#0b62d6;
+          --done:#1a7f37; --partial:#bf8700; --never:#8c959f; --warn:#cf222e; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--bg); }
+  header { background: #fff; border-bottom: 1px solid var(--line); padding: 12px 24px; display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+  header h1 { font-size: 18px; margin: 0; }
+  select, input { padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; font: inherit; background: #fff; }
+  button { padding: 6px 12px; border: 1px solid var(--line); border-radius: 6px; background: #fff; font: inherit; cursor: pointer; }
+  button:disabled { opacity: .4; cursor: default; }
+  .legend { display: flex; gap: 14px; color: var(--muted); font-size: 12px; margin-left: auto; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+  main { padding: 16px 24px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; margin-bottom: 16px; }
+  #graph { overflow-x: auto; }
+  svg { display: block; min-width: 1150px; width: 100%; height: auto; }
+  .evalout { white-space: pre-wrap; max-height: 260px; overflow: auto; margin: 6px 0; }
+  .lane-label { font-size: 12px; fill: var(--muted); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+  .lane-where { font-size: 10px; fill: var(--muted); }
+  .node { cursor: pointer; }
+  .node rect.box { fill: #fff; stroke: var(--line); stroke-width: 1.2; }
+  .node:hover rect.box { stroke: var(--accent); }
+  .node.selected rect.box { stroke: var(--accent); stroke-width: 2.5; }
+  .node .name { font-size: 13px; font-weight: 600; fill: var(--ink); }
+  .node .sub { font-size: 11px; fill: var(--muted); }
+  .edge { fill: none; stroke: #9aa4ae; stroke-width: 1.5; }
+  .edge.dashed { stroke-dasharray: 5 4; }
+  h2 { font-size: 16px; margin: 0 0 2px; }
+  .meta { color: var(--muted); }
+  .about { margin: 10px 0 6px; border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; background: #fbfcfd; }
+  .about summary { cursor: pointer; font-weight: 600; }
+  .about dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 8px 0; }
+  .about dt { color: var(--muted); }
+  .about dd { margin: 0; }
+  .about ul { margin: 6px 0; padding-left: 20px; }
+  .about li { margin: 3px 0; }
+  .about code { font-size: 12px; background: #f0f3f6; padding: 1px 5px; border-radius: 4px; }
+  .outputs { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 4px; }
+  .outputs button.active { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  .outputs .n { color: var(--muted); font-weight: 400; margin-left: 4px; }
+  .toolbar { display: flex; gap: 8px; align-items: center; margin: 10px 0; flex-wrap: wrap; }
+  .toolbar .meta { margin-left: auto; }
+  .tablewrap { overflow: auto; max-height: 60vh; border: 1px solid var(--line); border-radius: 6px; }
+  table { border-collapse: collapse; font-size: 12px; width: max-content; min-width: 100%; }
+  th, td { border-bottom: 1px solid var(--line); padding: 5px 8px; text-align: left; vertical-align: top; }
+  th { position: sticky; top: 0; background: #f0f3f6; font-weight: 600; z-index: 1; }
+  td { max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  td.null { color: #b0b7be; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  tr:hover td { background: #f6f9ff; }
+  .error { color: var(--warn); }
+  .runbox { margin: 10px 0; padding: 4px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
+  .runbox label { font-size: 13px; display: inline-flex; gap: 4px; align-items: center; }
+  #job pre { max-height: 320px; overflow: auto; margin: 8px 0 0; white-space: pre-wrap; font-size: 12px; }
+  button.danger { color: var(--warn); }
+  button.danger:disabled { color: var(--never); cursor: not-allowed; }
+  .plan { margin: 6px 0; padding-left: 20px; font-size: 13px; }
+  #job .running { color: var(--partial); } #job .done { color: var(--done); } #job .failed { color: var(--warn); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Pipeline DAG</h1>
+  <label>Dataset <select id="dataset"></select></label>
+  <button id="refresh" type="button">Refresh</button>
+  <button id="delete" type="button" class="danger">Delete dataset…</button>
+  <div class="legend">
+    <span><i style="background:var(--done)"></i>done for every file</span>
+    <span><i style="background:var(--partial)"></i>some files</span>
+    <span><i style="background:var(--never)"></i>not run</span>
+    <span><i style="background:var(--warn)"></i>dead letters</span>
+  </div>
+</header>
+<main>
+  <div class="card" id="graph"><p class="meta">loading…</p></div>
+  <div class="card" id="job" hidden></div>
+  <div class="card" id="detail"><p class="meta">Click a step in the graph to see what it stored.</p></div>
+</main>
+
+<script>
+// data from the pipeline goes on the page with textContent only (never innerHTML): record text is untrusted
+const $ = (id) => document.getElementById(id);
+const SVG = "http://www.w3.org/2000/svg";
+const state = { dag: null, node: null, output: null, offset: 0, limit: 50, q: "" };
+
+function el(tag, attrs = {}, ...children) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") n.className = v; else if (k === "text") n.textContent = v; else n.setAttribute(k, v);
+  }
+  for (const c of children) if (c != null) n.append(c);
+  return n;
+}
+function svg(tag, attrs = {}, text) {
+  const n = document.createElementNS(SVG, tag);
+  for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+  if (text != null) n.textContent = text;
+  return n;
+}
+async function getJSON(url) {
+  const r = await fetch(url);
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(typeof body.detail === "string" ? body.detail : r.statusText);
+  return body;
+}
+
+// ------------------------------------------------------------------ graph layout
+// one lane per storage role; x = position in the flow
+const LANES = ["metadata", "staging", "destination"];
+const COL = { "crawl": 0, "land": 0, "clean": 1, "merge": 2, "enrich": 3, "normalize": 4, "resolve": 5,
+              "profiles": 6, "embed": 7, "dead letters": 2.5, "publish": 8, "export": 9, "search API": 9, "evaluate": 9,
+              "review queue": 4.5 };
+const ROW = { "crawl": 0, "land": 1, "dead letters": 1, "search API": 1 };   // second row inside a lane
+const W = 118, H = 54, GAP_X = 34, LANE_LABEL = 130, PAD = 14, ROW_H = 70;
+const laneH = { metadata: 2 * ROW_H + PAD, staging: 2 * ROW_H + PAD, destination: 2 * ROW_H + PAD };
+const COLORS = { done: "var(--done)", partial: "var(--partial)", never: "var(--never)", warn: "var(--warn)",
+                 empty: "var(--never)", reader: "var(--accent)" };
+
+function pos(n) {
+  let y = 0;
+  for (const l of LANES) { if (l === n.lane) break; y += laneH[l]; }
+  return { x: LANE_LABEL + COL[n.name] * (W + GAP_X), y: y + PAD / 2 + (ROW[n.name] || 0) * ROW_H + 8 };
+}
+
+function subtitle(n) {
+  const s = n.status || {};
+  if (n.name === "search API") return "reads on demand";
+  if (n.name === "export") return n.outputs[0] && n.outputs[0].rows ? `${n.outputs[0].rows.toLocaleString()} records` : "nothing published";
+  if (n.name === "dead letters") return n.rows ? `${n.rows} rows` : "none";
+  if (n.name === "review queue") {
+    const p = n.outputs.find(o => o.id === "pending");
+    return p && p.rows ? `${p.rows.toLocaleString()} pending` : (n.rows ? "nothing pending" : "empty");
+  }
+  if (n.name === "evaluate") return n.state === "never" ? "not scored" : n.state === "partial" ? "scores out of date" : "scored";
+  if (n.name === "crawl") return n.state === "done" ? `${n.outputs[0] ? n.outputs[0].rows : 0} mappings` : "not committed";
+  const files = s.total ? `${s.done}/${s.total} files` : (n.state === "done" ? "done" : "not run");
+  return n.rows ? `${files} · ${n.rows.toLocaleString()} rows` : files;
+}
+
+function drawGraph(dag) {
+  const width = LANE_LABEL + 10 * (W + GAP_X);
+  const height = LANES.reduce((a, l) => a + laneH[l], 0);
+  const root = svg("svg", { viewBox: `0 0 ${width} ${height}`, role: "img", "aria-label": "pipeline graph" });
+  const defs = svg("defs");
+  const marker = svg("marker", { id: "arrow", viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse" });
+  marker.append(svg("path", { d: "M0,0 L10,5 L0,10 z", fill: "#9aa4ae" }));
+  defs.append(marker);
+  root.append(defs);
+
+  let y = 0;
+  LANES.forEach((l, i) => {
+    root.append(svg("rect", { x: 0, y, width, height: laneH[l], fill: i % 2 ? "#fbfcfd" : "#f3f6f9" }));
+    root.append(svg("text", { x: 12, y: y + 22, class: "lane-label" }, l));
+    const where = (dag.storage[l] || "").split(" ");      // wrap the storage location onto short lines
+    let line = "", lineNo = 0;
+    for (const w of where.concat([""])) {
+      if ((line + " " + w).length > 20 || w === "") {
+        if (line) root.append(svg("text", { x: 12, y: y + 38 + 12 * lineNo++, class: "lane-where" }, line.trim()));
+        line = w;
+      } else line += " " + w;
+    }
+    y += laneH[l];
+  });
+
+  const at = Object.fromEntries(dag.nodes.map(n => [n.name, pos(n)]));
+  for (const e of dag.edges) {
+    const a = at[e.from], b = at[e.to];
+    if (!a || !b) continue;
+    let d;
+    if (b.x > a.x + 1) {        // left to right
+      const x1 = a.x + W, y1 = a.y + H / 2, x2 = b.x, y2 = b.y + H / 2, mx = (x1 + x2) / 2;
+      d = `M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`;
+    } else {                    // straight down / back (dead letters, land under crawl)
+      const x1 = a.x + W / 2, y1 = a.y + H, x2 = b.x + W / 2, y2 = b.y;
+      d = `M${x1},${y1} C${x1},${(y1 + y2) / 2} ${x2},${(y1 + y2) / 2} ${x2},${y2}`;
+    }
+    root.append(svg("path", { d, class: "edge" + (e.dashed ? " dashed" : ""), "marker-end": "url(#arrow)" }));
+  }
+
+  for (const n of dag.nodes) {
+    const p = at[n.name];
+    const g = svg("g", { class: "node" + (state.node === n.name ? " selected" : ""), transform: `translate(${p.x},${p.y})`, tabindex: 0 });
+    g.append(svg("title", {}, n.what));
+    g.append(svg("rect", { class: "box", width: W, height: H, rx: 7 }));
+    g.append(svg("rect", { width: 5, height: H, rx: 2, fill: COLORS[n.state] }));
+    g.append(svg("text", { x: 14, y: 22, class: "name" }, n.name));
+    g.append(svg("text", { x: 14, y: 40, class: "sub" }, subtitle(n)));
+    const pick = () => selectNode(n.name);
+    g.addEventListener("click", pick);
+    g.addEventListener("keydown", (ev) => { if (ev.key === "Enter") pick(); });
+    root.append(g);
+  }
+  $("graph").replaceChildren(root);
+}
+
+// ------------------------------------------------------------------ details + table
+// "About this step": what it reads / writes, how it works, how to run it on its own
+function about(d) {
+  if (!d) return el("span");
+  const box = el("details", { class: "about" });
+  if (sessionStorage.getItem("dag-about") !== "closed") box.open = true;   // remember open / closed between nodes
+  box.addEventListener("toggle", () => sessionStorage.setItem("dag-about", box.open ? "open" : "closed"));
+  const dl = el("dl", {},
+    el("dt", { text: "reads" }), el("dd", { text: d.reads }),
+    el("dt", { text: "writes" }), el("dd", { text: d.writes }),
+    el("dt", { text: "run it" }), el("dd", {}, el("code", { text: d.command })));
+  box.append(el("summary", { text: "About this step" }), dl, el("ul", {}, ...d.how.map(t => el("li", { text: t }))));
+  return box;
+}
+
+function selectNode(name) {
+  state.node = name;
+  history.replaceState(null, "", "?dataset=" + encodeURIComponent($("dataset").value) + "&node=" + encodeURIComponent(name));
+  state.output = null;
+  drawGraph(state.dag);
+  const n = state.dag.nodes.find(x => x.name === name);
+  const s = n.status || {};
+  const facts = [];
+  if (s.total) facts.push(`${s.done} of ${s.total} landed files done`);
+  if (s.last) facts.push(`last run ${s.last}`);
+  if (s.note) facts.push(s.note);
+  facts.push(`stored in ${n.lane}: ${state.dag.storage[n.lane]}`);
+  const outs = el("div", { class: "outputs" });
+  for (const o of n.outputs) {
+    const b = el("button", { type: "button" }, o.label, el("span", { class: "n", text: o.rows.toLocaleString() }));
+    b.addEventListener("click", () => {
+      outs.querySelectorAll("button").forEach(x => x.classList.remove("active"));
+      b.classList.add("active");
+      state.output = o.id; state.offset = 0; state.q = "";
+      loadTable();
+    });
+    outs.append(b);
+  }
+  $("detail").replaceChildren(
+    el("h2", { text: n.name }),
+    el("div", { text: n.what }),
+    about(n.details),
+    el("div", { class: "meta", text: facts.join(" · ") }),
+    n.name === "evaluate" ? evalButtons() : n.name === "review queue" ? reviewButtons() : el("span"),
+    RUNNABLE.includes(n.name) ? runButtons(n.name) : el("span"),
+    n.outputs.length ? outs : el("p", { class: "meta", text: n.name === "search API"
+      ? "Nothing stored: it answers searches from the destination (see the publish outputs)."
+      : "No output stored for this dataset yet." }),
+    el("div", { id: "table" }));
+  if (n.outputs.length) outs.querySelector("button").click();   // show the first output straight away
+}
+
+// evaluate: run it from here (the same as python -m src.evaluate <dataset> / python run_eval.py)
+function evalButtons() {
+  const result = el("pre", { class: "meta evalout" });
+  const run = el("button", { type: "button", text: "Score this run now" });
+  const gate = el("button", { type: "button", text: "Run the regression gate" });
+  run.addEventListener("click", async () => {
+    run.disabled = true; result.textContent = "scoring...";
+    try {
+      const r = await post("/api/evaluate?dataset=" + encodeURIComponent(state.dag.dataset));
+      result.textContent = Object.entries(r.summary).map(([k, v]) => `${k}: ${v}`).join("\n") || "done";
+      await loadDag();
+    } catch (e) { result.textContent = "failed: " + e.message; run.disabled = false; }
+  });
+  gate.addEventListener("click", async () => {
+    gate.disabled = true; result.textContent = "running the gate on the gold sets...";
+    try {
+      const r = await post("/api/gate");
+      result.textContent = (r.passed ? "PASSED\n" : "FAILED\n") + r.output;
+    } catch (e) { result.textContent = "failed: " + e.message; }
+    gate.disabled = false;
+  });
+  return el("div", { class: "evalbox" }, el("div", { class: "toolbar" }, run, gate), result);
+}
+// review queue: decisions -> the output (the same as python -m src.review apply <dataset>)
+function reviewButtons() {
+  const result = el("pre", { class: "meta evalout" });
+  const go = el("button", { type: "button", text: "Apply decisions" });
+  go.addEventListener("click", async () => {
+    go.disabled = true; result.textContent = "re-running from the step that needs it...";
+    try {
+      const r = await post("/api/review/apply?dataset=" + encodeURIComponent(state.dag.dataset));
+      result.textContent = r.log.join("\n");
+      await loadDag();
+    } catch (e) { result.textContent = "failed: " + e.message; }
+    go.disabled = false;
+  });
+  return el("div", { class: "evalbox" }, el("div", { class: "toolbar" }, go,
+    el("span", { class: "meta", text: " decide with python -m src.review (or the MCP tools), then apply" })), result);
+}
+// run one step from here: the same code as python run.py, one step at a time, its log in the box above
+const RUNNABLE = ["crawl", "land", "clean", "merge", "enrich", "normalize", "resolve", "profiles", "embed",
+                  "publish", "export"];
+const HINT = {
+  crawl: "maps the columns of new / changed provider files (LLM if configured)",
+  land: "copies new files from the dataset's input folder",
+  export: "writes matches.csv + enriched.jsonl to out/<dataset>/",
+};
+function runButtons(step) {
+  const go = el("button", { type: "button", text: "▶ Run this step" });
+  const redo = el("input", { type: "checkbox" });
+  const approve = el("input", { type: "checkbox" });
+  const opts = [];
+  if (!["crawl", "land", "export"].includes(step))
+    opts.push(el("label", {}, redo, "redo (even if it's up to date)"));
+  if (step === "crawl")
+    opts.push(el("label", {}, approve, "approve the crawler's mappings"));
+  go.addEventListener("click", async () => {
+    go.disabled = true;
+    try {
+      const p = new URLSearchParams({ dataset: state.dag.dataset, step, redo: redo.checked, approve: approve.checked });
+      showJob(await post("/api/steps/run?" + p), true);
+    } catch (e) { alert(e.message); }
+    go.disabled = false;
+  });
+  return el("div", { class: "runbox" }, el("div", { class: "toolbar" }, go, ...opts,
+    el("span", { class: "meta", text: (HINT[step] ? HINT[step] + " · " : "") + "does only what isn't done yet" })));
+}
+
+let jobLines = 0, jobTimer = null;
+function showJob(j, fresh) {
+  if (!j || j.state === "none") return;
+  const box = $("job");
+  if (fresh || !box.querySelector("pre")) {
+    jobLines = 0;
+    box.replaceChildren(el("div", { class: "toolbar" }, el("strong", { id: "jobtitle" }),
+                                   el("span", { id: "jobstate" })), el("pre", { id: "joblog" }));
+    box.hidden = false;
+  }
+  $("jobtitle").textContent = `${j.step} · ${j.dataset}${j.redo ? " (redo)" : ""}`;
+  $("jobstate").className = j.state;
+  $("jobstate").textContent = j.state === "running" ? "running…" : `${j.state} in ${j.seconds} s`;
+  if (j.log.length) {
+    const log = $("joblog");
+    log.textContent += (log.textContent ? "\n" : "") + j.log.join("\n");
+    log.scrollTop = log.scrollHeight;
+  }
+  jobLines = j.lines;
+  clearTimeout(jobTimer);
+  if (j.state === "running") jobTimer = setTimeout(pollJob, 1000);
+  else loadDag();                                 // finished: the graph and tables show what it did
+}
+async function pollJob() {
+  try { showJob(await getJSON("/api/job?since=" + jobLines), false); }
+  catch (e) { jobTimer = setTimeout(pollJob, 3000); }
+}
+
+async function post(url) {
+  const r = await fetch(url, { method: "POST" });
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(typeof body.detail === "string" ? body.detail : r.statusText);
+  return body;
+}
+
+async function loadTable() {
+  const box = $("table");
+  const p = new URLSearchParams({ dataset: state.dag.dataset, node: state.node, output: state.output,
+                                  offset: state.offset, limit: state.limit });
+  if (state.q) p.set("q", state.q);
+  try {
+    const t = await getJSON("/api/table?" + p);
+    const search = el("input", { type: "search", placeholder: "filter rows (any column)", value: state.q, size: 28 });
+    search.addEventListener("change", () => { state.q = search.value.trim(); state.offset = 0; loadTable(); });
+    const prev = el("button", { type: "button", text: "◀ prev" }), next = el("button", { type: "button", text: "next ▶" });
+    prev.disabled = t.offset === 0;
+    next.disabled = t.offset + t.rows.length >= t.matched;
+    prev.addEventListener("click", () => { state.offset = Math.max(0, state.offset - state.limit); loadTable(); });
+    next.addEventListener("click", () => { state.offset += state.limit; loadTable(); });
+    const shown = t.matched ? `rows ${t.offset + 1}–${t.offset + t.rows.length} of ${t.matched.toLocaleString()}` : "no rows";
+    const info = el("span", { class: "meta", text: shown + (t.matched !== t.total ? ` (filtered from ${t.total.toLocaleString()})` : "") +
+                                                 ` · ${t.columns.length} columns` });
+
+    const table = el("table");
+    table.append(el("tr", {}, el("th", { text: "#" }), ...t.columns.map(c => el("th", { text: c }))));
+    t.rows.forEach((r, i) => {
+      table.append(el("tr", {}, el("td", { class: "num null", text: t.offset + i + 1 }),
+        ...r.map(v => {
+          const text = v == null ? "∅" : String(v);
+          return el("td", { class: v == null ? "null" : (typeof v === "number" ? "num" : ""), text, title: text });
+        })));
+    });
+    box.replaceChildren(el("div", { class: "toolbar" }, search, prev, next, info), el("div", { class: "tablewrap" }, table));
+    if (state.q) search.focus();
+  } catch (e) { box.replaceChildren(el("p", { class: "error", text: e.message })); }
+}
+
+// ------------------------------------------------------------------ start
+async function loadDag() {
+  const ds = $("dataset").value;
+  if (!ds) return;
+  try {
+    state.dag = await getJSON("/api/dag?dataset=" + encodeURIComponent(ds));
+    drawGraph(state.dag);
+    if (state.node && state.dag.nodes.some(x => x.name === state.node)) selectNode(state.node);
+  } catch (e) { $("graph").replaceChildren(el("p", { class: "error", text: e.message })); }
+}
+
+async function start() {
+  try {
+    const { datasets } = await getJSON("/api/datasets");
+    if (!datasets.length) { $("graph").replaceChildren(el("p", { class: "meta", text: "Nothing has landed yet." })); return; }
+    for (const d of datasets) $("dataset").append(el("option", { value: d, text: d }));
+    const params = new URLSearchParams(location.search);
+    const fromUrl = params.get("dataset");
+    if (datasets.includes(fromUrl)) $("dataset").value = fromUrl;
+    if (params.get("node")) state.node = params.get("node");     // ?node=enrich opens that step (a shareable link)
+    loadDag();
+    getJSON("/api/job").then(j => showJob(j, true)).catch(() => {});   // the running or last step
+  } catch (e) { $("graph").replaceChildren(el("p", { class: "error", text: "server not reachable: " + e.message })); }
+}
+$("dataset").addEventListener("change", () => {
+  history.replaceState(null, "", "?dataset=" + encodeURIComponent($("dataset").value));
+  loadDag();
+});
+$("refresh").addEventListener("click", loadDag);
+$("delete").addEventListener("click", askDelete);
+
+// delete the dataset from every storage (the same as python run.py --delete <dataset>): show what goes, then
+// the person types the name to confirm
+async function askDelete() {
+  const ds = $("dataset").value;
+  if (!ds) return;
+  const box = $("job");
+  clearTimeout(jobTimer);
+  box.hidden = false;
+  box.replaceChildren(el("p", { class: "meta", text: "working out what would be deleted…" }));
+  box.scrollIntoView({ behavior: "smooth" });
+  let plan;
+  try { plan = await getJSON("/api/delete/plan?dataset=" + encodeURIComponent(ds)); }
+  catch (e) { box.replaceChildren(el("p", { class: "error", text: e.message })); return; }
+  const list = el("ul", { class: "plan" });
+  for (const i of plan.items) list.append(el("li", { text: `${i.count.toLocaleString()}  ${i.what}` }));
+  const typed = el("input", { type: "text", placeholder: ds, size: 30 });
+  const go = el("button", { type: "button", class: "danger", text: "Delete for good" });
+  const cancel = el("button", { type: "button", text: "Cancel" });
+  go.disabled = true;
+  typed.addEventListener("input", () => { go.disabled = typed.value.trim() !== ds; });
+  cancel.addEventListener("click", () => { box.hidden = true; box.replaceChildren(); });
+  go.addEventListener("click", async () => {
+    go.disabled = cancel.disabled = typed.disabled = true;
+    try {
+      const r = await post(`/api/delete?dataset=${encodeURIComponent(ds)}&confirm=${encodeURIComponent(ds)}`);
+      box.replaceChildren(el("strong", { text: `${ds} deleted` }), el("pre", { text: r.log.join("\n") }));
+      state.node = null;
+      $("dataset").replaceChildren();
+      $("detail").replaceChildren(el("p", { class: "meta", text: "Click a step in the graph to see what it stored." }));
+      start();                                   // the dataset list without it
+    } catch (e) {
+      box.append(el("p", { class: "error", text: "not deleted: " + e.message }));
+      cancel.disabled = typed.disabled = false;
+      go.disabled = typed.value.trim() !== ds;
+    }
+  });
+  box.replaceChildren(
+    el("strong", { text: `Delete ${ds} from the whole pipeline?` }),
+    el("p", { class: "meta", text: `${plan.total.toLocaleString()} item(s) in every storage. This can't be undone; `
+                                   + plan.kept + "." }),
+    list,
+    el("div", { class: "toolbar" }, el("span", { text: "Type the dataset's name to confirm:" }), typed, go, cancel));
+  typed.focus();
+}
+start();
+</script>
+</body>
+</html>

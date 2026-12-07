@@ -1,0 +1,159 @@
+{
+  "dataset": "dataset_02_different_columns",
+  "note": "ANSWER KEY for evaluating the schema crawler. Not an input. target_field null = irrelevant column.",
+  "canonical_fields": {
+    "record_id": "provider's unique id for the record (mandatory)",
+    "candidate_name": "person's full name",
+    "email": "email address",
+    "phone": "phone number",
+    "location": "city the person works / lives in",
+    "company": "current employer",
+    "title": "current job title",
+    "skills": "list of skills",
+    "years_experience": "total years of experience",
+    "headline": "short one-line profile headline (free text)",
+    "profile_text": "resume / free-form description (free text, untrusted)",
+    "updated_at": "date the record was last updated",
+    "deleted": "tombstone flag, true = remove the record (updates only)"
+  },
+  "providers": [
+    {
+      "provider": "provider_a",
+      "file": "provider_a.jsonl",
+      "mappings": [
+        {
+          "source_column": "candidate_id",
+          "target_field": "record_id",
+          "note": ""
+        },
+        {
+          "source_column": "candidate_name",
+          "target_field": "candidate_name",
+          "note": ""
+        },
+        {
+          "source_column": "email_address",
+          "target_field": "email",
+          "note": ""
+        },
+        {
+          "source_column": "mobile",
+          "target_field": "phone",
+          "note": ""
+        },
+        {
+          "source_column": "work_location",
+          "target_field": "location",
+          "note": ""
+        },
+        {
+          "source_column": "organization",
+          "target_field": "company",
+          "note": ""
+        },
+        {
+          "source_column": "job_title",
+          "target_field": "title",
+          "note": ""
+        },
+        {
+          "source_column": "skill_set",
+          "target_field": "skills",
+          "note": ""
+        },
+        {
+          "source_column": "last_updated",
+          "target_field": "updated_at",
+          "note": ""
+        },
+        {
+          "source_column": "is_deleted",
+          "target_field": "deleted",
+          "note": "only present in updates/"
+        }
+      ]
+    },
+    {
+      "provider": "provider_b",
+      "file": "provider_b.csv",
+      "mappings": [
+        {
+          "source_column": "id",
+          "target_field": "record_id",
+          "note": ""
+        },
+        {
+          "source_column": "person_name",
+          "target_field": "candidate_name",
+          "note": ""
+        },
+        {
+          "source_column": "email_id",
+          "target_field": "email",
+          "note": ""
+        },
+        {
+          "source_column": "contact_number",
+          "target_field": "phone",
+          "note": ""
+        },
+        {
+          "source_column": "current_city",
+          "target_field": "location",
+          "note": ""
+        },
+        {
+          "source_column": "company_name",
+          "target_field": "company",
+          "note": ""
+        },
+        {
+          "source_column": "role",
+          "target_field": "title",
+          "note": ""
+        },
+        {
+          "source_column": "resume",
+          "target_field": "profile_text",
+          "note": ""
+        },
+        {
+          "source_column": "modified_on",
+          "target_field": "updated_at",
+          "note": ""
+        },
+        {
+          "source_column": "is_deleted",
+          "target_field": "deleted",
+          "note": "only present in updates/"
+        }
+      ]
+    },
+    {
+      "provider": "provider_c",
+      "file": "provider_c.jsonl",
+      "mappings": [
+        {
+          "source_column": "record_id",
+          "target_field": "record_id",
+          "note": ""
+        },
+        {
+          "source_column": "profile_description",
+          "target_field": "profile_text",
+          "note": ""
+        },
+        {
+          "source_column": "last_modified",
+          "target_field": "updated_at",
+          "note": ""
+        },
+        {
+          "source_column": "is_deleted",
+          "target_field": "deleted",
+          "note": "only present in updates/"
+        }
+      ]
+    }
+  ]
+}

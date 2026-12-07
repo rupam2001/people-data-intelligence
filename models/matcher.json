@@ -1,0 +1,44 @@
+{
+  "features": [
+    "name_jw",
+    "name_token_set",
+    "last_name_same",
+    "first_name_compatible",
+    "email",
+    "email_user_sim",
+    "phone",
+    "company",
+    "city",
+    "title",
+    "skills_jaccard",
+    "same_provider"
+  ],
+  "weights": [
+    -0.2682,
+    0.4733,
+    2.4825,
+    2.1321,
+    2.29,
+    1.6133,
+    4.2614,
+    1.0263,
+    2.0756,
+    1.4288,
+    2.8508,
+    0.05
+  ],
+  "bias": -2.952,
+  "threshold": 0.5,
+  "review_band": [
+    0.3,
+    0.7
+  ],
+  "trained_on": [
+    "dataset_02_different_columns",
+    "dataset_05_misleading_columns",
+    "dataset_06_missing_extra_columns"
+  ],
+  "pairs": 2511,
+  "positive_pairs": 1610,
+  "trained_at": "2026-12-05T19:38:02Z"
+}

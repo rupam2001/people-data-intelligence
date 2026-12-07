@@ -1,0 +1,25 @@
+# core
+python-dotenv
+psycopg[binary]
+pgserver; python_version < "3.13"   # local mode (--local): postgres 16 + pgvector from pip, no docker. built for python <= 3.12
+boto3            # minio / s3
+pyarrow          # parquet files for the step outputs
+
+# matching
+rapidfuzz
+scikit-learn
+phonenumbers
+
+# search
+sentence-transformers
+
+# api (search server, src/api.py)
+fastapi
+uvicorn[standard]
+httpx            # fastapi's test client
+
+# mcp
+mcp
+
+# dev
+pytest

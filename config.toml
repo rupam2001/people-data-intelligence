@@ -1,0 +1,251 @@
+# project config. API keys come from env vars / .env (OPENAI_API_KEY, GEMINI_API_KEY), never from this file.
+# don't commit real credentials!
+
+# ---------------------------------------------------------------- LLM
+# see src/llm.py. pick the provider here (or per task below, or env LLM_PROVIDER for every task)
+[llm]
+provider = "gemini"        # "lmstudio" | "openai" | "gemini" - any name from [llm.providers.*]
+timeout_s = 120
+budget_usd = 2.00          # spending limit per command (python run.py = one). env LLM_BUDGET_USD / --budget win.
+                           # checked BEFORE every call with the worst case, so a run never goes over. see src/cost.py
+
+# list prices, USD per 1M tokens (paid tier; on a free tier you pay nothing, but the numbers still compare runs).
+# check them before relying on them. local servers (LM Studio, ollama) cost 0 and need no entry
+[llm.prices]
+"gemini-2.5-flash" = { in = 0.30, out = 2.50 }
+"gemini-2.5-flash-lite" = { in = 0.10, out = 0.40 }
+"gpt-4.1-mini" = { in = 0.40, out = 1.60 }
+"gpt-4.1-nano" = { in = 0.10, out = 0.40 }
+"gpt-4o-mini" = { in = 0.15, out = 0.60 }
+
+# how to reach each provider. API keys are read from env vars / .env, never written here
+[llm.providers.lmstudio]
+type = "openai_compatible"              # LM Studio, ollama, vLLM ...
+base_url = "http://localhost:1234/v1"   # ollama = http://localhost:11434/v1
+base_url_env = "LMSTUDIO_BASE_URL"      # overrides base_url (docker: host.docker.internal)
+api_key = "lm-studio"                   # local servers ignore it
+
+[llm.providers.custom]          # ANY OpenAI-compatible API, set only from the environment (or .env), no config edit:
+type = "openai_compatible"      #   LLM_BASE_URL=https://.../v1  LLM_API_KEY=...  LLM_MODEL=...
+base_url_env = "LLM_BASE_URL"   # setting LLM_BASE_URL selects this provider for column mapping + enrichment
+api_key_env = "LLM_API_KEY"     # (LLM_PROVIDER, if set, still wins). embeddings keep [llm.tasks.embedding]
+api_key_optional = true         # local servers need no key
+model_env = "LLM_MODEL"
+price_in_env = "LLM_PRICE_IN"   # optional, USD per 1M tokens: lets the spending limit count this model.
+price_out_env = "LLM_PRICE_OUT" # a model listed in [llm.prices] needs neither
+
+[llm.providers.openai]
+type = "openai"
+base_url = "https://api.openai.com/v1"
+api_key_env = "OPENAI_API_KEY"
+json_mode = true
+
+[llm.providers.local]         # runs on this machine with sentence-transformers (embeddings only). no key, no cost,
+type = "local"                # nothing leaves the machine. the model is downloaded from huggingface the first time
+
+[llm.providers.gemini]
+type = "gemini"
+base_url = "https://generativelanguage.googleapis.com/v1beta"
+api_key_env = "GEMINI_API_KEY"
+json_mode = true
+requests_per_minute = 15    # free tier limit (per model). raise / remove with a paid plan
+
+# each task: shared settings, then the model for each provider ([llm.tasks.<task>.<provider>]).
+# a task can set its own provider = "..." to differ from [llm] provider.
+# reasoning_effort (optional): none | low | medium | high - only for thinking models
+# check model names with: python -m src.llm models <task>
+[llm.tasks.embedding]           # vectors for profiles (embed step) and search queries
+provider = "local"              # own provider, not [llm] provider: local / lmstudio / openai / gemini
+                                # prefixes: some models want one on the text ("search_query: ...")
+
+[llm.tasks.embedding.local]
+model = "BAAI/bge-small-en-v1.5"    # 384 dims, ~130 MB
+query_prefix = "Represent this sentence for searching relevant passages: "
+
+[llm.tasks.embedding.lmstudio]
+model = "text-embedding-nomic-embed-text-v1.5"   # 768 dims - load it in LM Studio
+document_prefix = "search_document: "
+query_prefix = "search_query: "
+
+[llm.tasks.embedding.openai]
+model = "text-embedding-3-small"    # 1536 dims
+
+[llm.tasks.embedding.gemini]
+model = "gemini-embedding-001"
+dimensions = 768                    # gemini can shorten its vectors
+
+[llm.tasks.schema_mapping]      # the crawler
+temperature = 0.0
+max_tokens = 4000
+
+[llm.tasks.schema_mapping.lmstudio]
+model = "google/gemma-4-12b-qat"
+reasoning_effort = "none"       # gemma 4 "thinks" by default and burns the whole token budget. none = answer directly
+
+[llm.tasks.schema_mapping.openai]
+model = "gpt-4.1-mini"
+
+[llm.tasks.schema_mapping.gemini]
+model = "gemini-2.5-flash"
+reasoning_effort = "none"
+
+[llm.tasks.enrichment]          # field extraction from free text (enrich step)
+temperature = 0.0
+max_tokens = 4000
+
+[llm.tasks.enrichment.lmstudio]
+model = "google/gemma-4-12b-qat"
+reasoning_effort = "none"
+
+[llm.tasks.enrichment.openai]
+model = "gpt-4.1-mini"
+
+[llm.tasks.enrichment.gemini]
+model = "gemini-2.5-flash"
+reasoning_effort = "none"
+
+[llm.tasks.enrichment_small]    # a cheaper model - the cost comparison measures it (python -m src.evaluate.cost)
+temperature = 0.0
+max_tokens = 4000
+
+[llm.tasks.enrichment_small.lmstudio]
+model = "qwen2.5-1.5b-instruct"
+
+[llm.tasks.enrichment_small.openai]
+model = "gpt-4.1-nano"
+
+[llm.tasks.enrichment_small.gemini]
+model = "gemini-3.5-flash-lite"   # 2.5-flash-lite is closed to new keys. add its price to [llm.prices] to use it
+reasoning_effort = "none"
+
+# ---------------------------------------------------------------- storage: three roles
+# each one can point at the same postgres / minio, or at different servers or databases (see docs/STORAGE.md).
+# env vars win: METADATA_DATABASE_URL (or DATABASE_URL), STAGING_DATABASE_URL, DESTINATION_DATABASE_URL
+# no docker? local mode (python run.py --local, or PDI_LOCAL=1) replaces all of them - see [local]
+
+[local]                     # local mode: postgres 16 + pgvector from pip (pgserver), staging + land in out/
+pg_dir = "out/pg"           # the local database's files (started on demand, stopped when nothing uses it)
+
+[metadata]                  # pipeline bookkeeping + audit: raw_files ("done" columns), crawler mappings (metadata.*),
+type = "postgres"           # llm_cache. only postgres
+url = "postgresql://pdi:pdi@localhost:5433/pdi"
+
+[staging]                   # intermediate outputs of every step (clean ... resolve, profiles), dead letters, the matcher
+type = "minio"              # "minio" (bucket below), "local" (local_dir, offline dev) or "postgres" (jsonb tables)
+bucket = "stage"            # minio
+local_dir = "out/stage"     # local
+schema = "stage"            # postgres: one table per step in this schema
+# url = "postgresql://..."  # postgres: default = [metadata] url
+
+[destination]               # the final results that get used: search, MCP server, reports
+type = "postgres"           # postgres + pgvector - src/destination.py
+schema = "serving"          # persons, person_facts (+ person_embeddings)
+# url = "postgresql://..."  # default = [metadata] url. a different database or server works the same
+
+[s3]                        # minio connection, used by land (bucket "raw") and [staging] type = "minio"
+endpoint = "http://localhost:9100"
+bucket = "raw"
+access_key = "minioadmin"
+secret_key = "minioadmin"
+
+# ---------------------------------------------------------------- land step
+[land]
+store = "s3"            # "s3" (minio) or "local" (copy files into local_dir, no minio needed)
+local_dir = "out/raw"
+
+# ---------------------------------------------------------------- dead letters (rows / files a step couldn't process)
+[dead_letter]
+store = "staging"           # "staging" (next to the step outputs, as above) or "metadata" (postgres schema audit)
+
+# ---------------------------------------------------------------- clean step
+[clean]
+engine = "src.pipeline.cleaners.python_cleaner:clean"   # the cleaning code, module:function. write your own
+                                                         # (pandas, spark, ...) -> src/pipeline/cleaners/__init__.py
+
+# ---------------------------------------------------------------- freshness (src/freshness.py)
+[freshness]
+max_age_days = 30          # a provider whose newest record is older than this is "stale"
+
+# ---------------------------------------------------------------- api server (src/api.py) - search, on demand
+[api]
+host = "127.0.0.1"          # 0.0.0.0 to reach it from other machines / containers
+port = 8000
+datasets = "*"              # which published datasets this server serves: "*" = all, or ["dataset_02_...", ...]
+mask_contacts = false       # true: emails / phones come back masked (r***@example.com). no auth here - an API
+                            # gateway in front of the server takes care of keys / access
+
+# ---------------------------------------------------------------- crawler
+# ---------------------------------------------------------------- enrich step
+[enrich]
+engine = "src.enrich.extractor:extract"   # rules + LLM. "src.enrich.rules:extract" = rules only, no LLM
+batch_size = 5                            # records per LLM call
+# max_enrich = 500                        # at most this many records to the LLM per enrich run (--max-enrich wins)
+
+# ---------------------------------------------------------------- regression gate (python run_eval.py)
+[evaluate]
+max_unsupported_rate = 0.05    # fail if more than 5% of extracted values are dropped by the grounding check
+unsupported_tolerance = 0.01   # ...or if the rate rises more than 1 point above eval/baseline.json
+
+# ---------------------------------------------------------------- human review queue (src/review.py)
+[review]
+min_confidence = 0.7    # enrich: values below this go to review (text-rule reads are 0.6, suspicious text 0.5)
+matches = true          # resolve: unsure pairs (the matcher's review band) and refused merges go to review
+
+# ---------------------------------------------------------------- normalize step
+[normalize]
+default_country = "IN"      # phone numbers without a country code are read as this country (ISO code)
+
+# ---------------------------------------------------------------- embed step
+[embed]
+batch_size = 64             # texts per call / per model batch
+max_summary_chars = 1000    # the free text part of the embedded text is cut here
+
+# ---------------------------------------------------------------- resolve step
+[resolve]
+method = "model"                        # model (learned matcher) or rules (baseline)
+model_key = "models/matcher.json"      # stored next to the step outputs ([pipeline] files_location: minio stage bucket)
+# threshold = 0.5                       # override the model's threshold
+exact_contact_match = true              # with the model: same email or same phone is always a match
+
+[crawler]
+depth = 0.1             # fraction of rows to sample per file (0-1]. closer to 1 = more rows = more LLM calls
+batch_size = 20         # rows per LLM call. each batch gives one "vote" per column
+max_batches = 10        # safety cap on LLM calls per file
+min_confidence = 0.7    # below this -> needs_review
+max_value_chars = 200   # long text values get cut before going into the prompt
+seed = 42               # sampling is random but repeatable
+file_patterns = ["*.jsonl", "*.csv", "*.json"]
+exclude = ["truth.csv", "_*"]   # answer keys / hidden folders are never crawled
+output_dir = "out/crawler"
+
+# the target schema every column gets mapped to (null = irrelevant column)
+[canonical_schema]
+record_id = "provider's unique id for the record"
+candidate_name = "person's full name"
+email = "email address"
+phone = "phone number"
+location = "city the person works or lives in"
+company = "current employer / organization name"
+title = "current job title / designation"
+skills = "list of skills (list or delimited string)"
+years_experience = "total years of work experience"
+headline = "short one-line profile headline (free text)"
+profile_text = "resume or free-form description of the person (long free text)"
+updated_at = "date the record was last updated"
+deleted = "tombstone flag, true means the record should be removed"
+
+# ---------------------------------------------------------------- MCP server (src/mcp_server, docs/MCP.md)
+[mcp]
+datasets = "*"                  # which published datasets it serves: "*" or a list
+
+# callers and what they may do. each caller's TOKEN comes from env MCP_TOKEN_<NAME> (never this file);
+# a caller without a token set can't connect. scopes: people:read, contact:read, corrections:propose,
+# corrections:review
+[mcp.callers.agent]             # an AI agent: search + sources, contacts masked
+scopes = ["people:read"]
+
+[mcp.callers.recruiter]         # sees contact details, can propose corrections
+scopes = ["people:read", "contact:read", "corrections:propose"]
+
+[mcp.callers.reviewer]          # approves / rejects corrections
+scopes = ["people:read", "contact:read", "corrections:review"]

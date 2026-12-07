@@ -1,0 +1,18 @@
+alias,title
+# titles that the rules can't take apart (no "level + role" shape). lowercase keys
+apm,Associate Product Manager
+associate product manager,Associate Product Manager
+sr. pm,Senior Product Manager
+sr pm,Senior Product Manager
+pm,Product Manager
+group product manager,Lead Product Manager
+head of product,Lead Product Manager
+sde-1,Junior Software Engineer
+sde i,Junior Software Engineer
+sde-2,Software Engineer
+sde ii,Software Engineer
+sde-3,Senior Software Engineer
+senior sde,Senior Software Engineer
+team lead - sales,Sales Lead
+head of sales,Sales Lead
+tech lead,Tech Lead

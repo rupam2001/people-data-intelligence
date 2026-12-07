@@ -1,0 +1,18 @@
+alias,skill
+# short forms -> the usual name. other skills keep the spelling most records use
+k8s,Kubernetes
+js,JavaScript
+ts,TypeScript
+golang,Go
+postgres,PostgreSQL
+postgresql,PostgreSQL
+node,Node.js
+nodejs,Node.js
+reactjs,React
+react.js,React
+nextjs,Next.js
+vuejs,Vue.js
+sklearn,scikit-learn
+tf,TensorFlow
+gcp,GCP
+aws,AWS

@@ -1,0 +1,159 @@
+{
+  "dataset": "dataset_05_misleading_columns",
+  "note": "ANSWER KEY for evaluating the schema crawler. Not an input. target_field null = irrelevant column.",
+  "canonical_fields": {
+    "record_id": "provider's unique id for the record (mandatory)",
+    "candidate_name": "person's full name",
+    "email": "email address",
+    "phone": "phone number",
+    "location": "city the person works / lives in",
+    "company": "current employer",
+    "title": "current job title",
+    "skills": "list of skills",
+    "years_experience": "total years of experience",
+    "headline": "short one-line profile headline (free text)",
+    "profile_text": "resume / free-form description (free text, untrusted)",
+    "updated_at": "date the record was last updated",
+    "deleted": "tombstone flag, true = remove the record (updates only)"
+  },
+  "providers": [
+    {
+      "provider": "provider_a",
+      "file": "provider_a.jsonl",
+      "mappings": [
+        {
+          "source_column": "record_id",
+          "target_field": "record_id",
+          "note": ""
+        },
+        {
+          "source_column": "description",
+          "target_field": "candidate_name",
+          "note": "MISLEADING: holds person names"
+        },
+        {
+          "source_column": "email",
+          "target_field": "email",
+          "note": ""
+        },
+        {
+          "source_column": "phone",
+          "target_field": "phone",
+          "note": ""
+        },
+        {
+          "source_column": "company",
+          "target_field": "location",
+          "note": "MISLEADING: holds cities"
+        },
+        {
+          "source_column": "name",
+          "target_field": "company",
+          "note": "MISLEADING: holds company names"
+        },
+        {
+          "source_column": "location",
+          "target_field": "title",
+          "note": "MISLEADING: holds job titles"
+        },
+        {
+          "source_column": "title",
+          "target_field": "skills",
+          "note": "MISLEADING: pipe separated skills"
+        },
+        {
+          "source_column": "updated_at",
+          "target_field": "updated_at",
+          "note": ""
+        },
+        {
+          "source_column": "deleted",
+          "target_field": "deleted",
+          "note": "only present in updates/"
+        }
+      ]
+    },
+    {
+      "provider": "provider_b",
+      "file": "provider_b.csv",
+      "mappings": [
+        {
+          "source_column": "record_id",
+          "target_field": "record_id",
+          "note": ""
+        },
+        {
+          "source_column": "city",
+          "target_field": "candidate_name",
+          "note": "MISLEADING: holds person names"
+        },
+        {
+          "source_column": "phone",
+          "target_field": "email",
+          "note": "MISLEADING: holds emails"
+        },
+        {
+          "source_column": "email",
+          "target_field": "phone",
+          "note": "MISLEADING: holds phone numbers"
+        },
+        {
+          "source_column": "employer",
+          "target_field": "location",
+          "note": "MISLEADING: holds cities"
+        },
+        {
+          "source_column": "name",
+          "target_field": "company",
+          "note": "MISLEADING: holds company names"
+        },
+        {
+          "source_column": "designation",
+          "target_field": "title",
+          "note": ""
+        },
+        {
+          "source_column": "resume_text",
+          "target_field": "profile_text",
+          "note": ""
+        },
+        {
+          "source_column": "updated_at",
+          "target_field": "updated_at",
+          "note": ""
+        },
+        {
+          "source_column": "deleted",
+          "target_field": "deleted",
+          "note": "only present in updates/"
+        }
+      ]
+    },
+    {
+      "provider": "provider_c",
+      "file": "provider_c.jsonl",
+      "mappings": [
+        {
+          "source_column": "record_id",
+          "target_field": "record_id",
+          "note": ""
+        },
+        {
+          "source_column": "title",
+          "target_field": "profile_text",
+          "note": "MISLEADING: holds free text profiles"
+        },
+        {
+          "source_column": "created_at",
+          "target_field": "updated_at",
+          "note": "named created_at but it's the last update date"
+        },
+        {
+          "source_column": "deleted",
+          "target_field": "deleted",
+          "note": "only present in updates/"
+        }
+      ]
+    }
+  ]
+}

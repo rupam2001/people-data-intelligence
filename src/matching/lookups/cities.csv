@@ -1,0 +1,23 @@
+alias,city
+# old names, short forms and spellings people use -> today's official city name (general knowledge, not from the generator)
+# ", State" / "(...)" after a city is removed by a rule first, so "Pune, MH" needs no row
+bombay,Mumbai
+madras,Chennai
+calcutta,Kolkata
+bangalore,Bengaluru
+blr,Bengaluru
+banglore,Bengaluru
+poona,Pune
+cochin,Kochi
+gurgaon,Gurugram
+trivandrum,Thiruvananthapuram
+baroda,Vadodara
+mysore,Mysuru
+mangalore,Mangaluru
+amdavad,Ahmedabad
+hyd,Hyderabad
+new delhi,Delhi
+delhi ncr,Delhi
+ncr,Delhi
+wfh,Remote
+work from home,Remote

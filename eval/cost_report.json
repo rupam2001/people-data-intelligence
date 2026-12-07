@@ -1,0 +1,194 @@
+{
+  "at": "2026-12-07T14:46:33Z",
+  "gold_records": 60,
+  "budget_usd": 1.0,
+  "real_mix": {
+    "dataset_08_large_standard": {
+      "provider_a": 0.5312769422358463,
+      "provider_b": 0.43883513746527447,
+      "provider_c": 0.029887920298879204
+    }
+  },
+  "variants": {
+    "baseline": {
+      "model": [
+        "gemini:gemini-2.5-flash (baseline)"
+      ],
+      "records": 60,
+      "llm_records": 60,
+      "llm_calls": 60,
+      "cached_calls": 0,
+      "tokens_in": 21842,
+      "tokens_out": 12327,
+      "tokens_per_record": 569.5,
+      "cost_usd": 0.03737,
+      "saved_by_cache_usd": 0.0,
+      "cost_per_record_usd": 0.00062283,
+      "cost_per_record_real_mix_usd": 0.00062184,
+      "cost_per_100m_records_usd": 62184.0,
+      "seconds": 406.8,
+      "seconds_in_llm": 406.6,
+      "seconds_rate_limit_wait": 74.7,
+      "records_per_second": 0.147,
+      "records_per_second_without_rate_limit": 0.181,
+      "quality": {
+        "f1_all": 0.9358,
+        "f1_holdout": 0.9174,
+        "precision": 0.9668,
+        "recall": 0.9067,
+        "per_field_f1": {
+          "name": 0.955,
+          "city": 0.9714,
+          "company": 0.9913,
+          "title": 1.0,
+          "seniority": 1.0,
+          "years_experience": 1.0,
+          "skills": 0.824
+        },
+        "unsupported_values": 40,
+        "unsupported_rate": 0.0866
+      },
+      "per_provider": {
+        "provider_c": {
+          "records": 26,
+          "llm_records": 26,
+          "cost_usd": 0.0161833,
+          "failed": 0
+        },
+        "provider_b": {
+          "records": 18,
+          "llm_records": 18,
+          "cost_usd": 0.011361600000000003,
+          "failed": 0
+        },
+        "provider_a": {
+          "records": 16,
+          "llm_records": 16,
+          "cost_usd": 0.009825199999999992,
+          "failed": 0
+        }
+      }
+    },
+    "improved": {
+      "model": [
+        "gemini:gemini-2.5-flash"
+      ],
+      "records": 60,
+      "llm_records": 48,
+      "llm_calls": 11,
+      "cached_calls": 0,
+      "tokens_in": 6340,
+      "tokens_out": 6754,
+      "tokens_per_record": 218.2,
+      "cost_usd": 0.018787,
+      "saved_by_cache_usd": 0.0,
+      "cost_per_record_usd": 0.00031312,
+      "cost_per_record_real_mix_usd": 0.00016317,
+      "cost_per_100m_records_usd": 16317.0,
+      "seconds": 119.1,
+      "seconds_in_llm": 119.0,
+      "seconds_rate_limit_wait": 9.4,
+      "records_per_second": 0.504,
+      "records_per_second_without_rate_limit": 0.547,
+      "quality": {
+        "f1_all": 0.9856,
+        "f1_holdout": 0.9957,
+        "precision": 0.9823,
+        "recall": 0.9889,
+        "per_field_f1": {
+          "name": 0.9643,
+          "city": 1.0,
+          "company": 0.9913,
+          "title": 1.0,
+          "seniority": 1.0,
+          "years_experience": 1.0,
+          "skills": 0.973
+        },
+        "unsupported_values": 6,
+        "unsupported_rate": 0.0115
+      },
+      "per_provider": {
+        "provider_c": {
+          "records": 26,
+          "llm_records": 26,
+          "cost_usd": 0.013123999999999997,
+          "failed": 0
+        },
+        "provider_b": {
+          "records": 18,
+          "llm_records": 18,
+          "cost_usd": 0.004527499999999997,
+          "failed": 0
+        },
+        "provider_a": {
+          "records": 16,
+          "llm_records": 4,
+          "cost_usd": 0.0011354999999999976,
+          "failed": 0
+        }
+      }
+    },
+    "improved_rerun": {
+      "model": [
+        "gemini:gemini-2.5-flash"
+      ],
+      "records": 60,
+      "llm_records": 48,
+      "llm_calls": 0,
+      "cached_calls": 11,
+      "tokens_in": 0,
+      "tokens_out": 0,
+      "tokens_per_record": 0.0,
+      "cost_usd": 0.0,
+      "saved_by_cache_usd": 0.018787,
+      "cost_per_record_usd": 0.0,
+      "cost_per_record_real_mix_usd": 0.0,
+      "cost_per_100m_records_usd": 0.0,
+      "seconds": 0.0,
+      "seconds_in_llm": 0.0,
+      "seconds_rate_limit_wait": 0.0,
+      "records_per_second": 2436.754,
+      "records_per_second_without_rate_limit": 2436.754,
+      "quality": {
+        "f1_all": 0.9856,
+        "f1_holdout": 0.9957,
+        "precision": 0.9823,
+        "recall": 0.9889,
+        "per_field_f1": {
+          "name": 0.9643,
+          "city": 1.0,
+          "company": 0.9913,
+          "title": 1.0,
+          "seniority": 1.0,
+          "years_experience": 1.0,
+          "skills": 0.973
+        },
+        "unsupported_values": 6,
+        "unsupported_rate": 0.0115
+      },
+      "per_provider": {
+        "provider_c": {
+          "records": 26,
+          "llm_records": 26,
+          "cost_usd": 0.0,
+          "failed": 0
+        },
+        "provider_b": {
+          "records": 18,
+          "llm_records": 18,
+          "cost_usd": 0.0,
+          "failed": 0
+        },
+        "provider_a": {
+          "records": 16,
+          "llm_records": 4,
+          "cost_usd": 0.0,
+          "failed": 0
+        }
+      }
+    },
+    "small": {
+      "skipped": "the LLM never answered: gemini-2.5-flash-lite is no longer available to new keys (404). config now names gemini-3.5-flash-lite, which needs a price in [llm.prices]"
+    }
+  }
+}

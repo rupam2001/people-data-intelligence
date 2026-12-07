@@ -1,0 +1,360 @@
+id,person_name,email_id,contact_number,current_city,company_name,role,resume,modified_on,is_deleted
+B-1255,Sandeep Pillai,sandeep_pillai@example.com,+91-6079943677,Kolkata,,Sr. PM,"Sandeep Pillai is a working professional. Sandeep has 5 years of experience. Before that, Sandeep worked at Saffron Fintech as a Product Manager. Reach me at sandeep_pillai@example.com",2026-09-24,
+B-1061,Ravi Chatterjee,rchatterjee@example.com,+91-8880547503,Hyderabad,Lattice Payments,Java Engineer (Team Lead),"Ravi Chatterjee
+Location: Hyderabad, Telangana
+
+SUMMARY
+Lead Java Engineer with 14 years of experience.
+
+EXPERIENCE
+Lead Java Engineer, Lattice Payments (2023 - present)
+Staff Java Engineer, Quantiva (2020 - 2023)",2025-07-08,
+B-1199,,,,,,,,2026-10-30,True
+B-1159,,,,,,,,2026-07-07,True
+B-1286,Rhoan Banerjee,rbanerjee@example.com,+91 92206 42088,Cochin,Saffron Fintech,Sr. ETL Developer,"R. Banerjee is a working professional, based in Kochi. Rohan has 9 years of experience working with SQL, Kafka and AWS Glue. Contact: rbanerjee@example.com / 9220642088",2026-10-13,
+B-1120,Katherine Subramaniam,katherine.subramaniam@example.com,+91 90346 60815,Hyderabad,bluepeak technologies,Group Product Manager,"K. Subramaniam is a Head of Product at Bluepeak Technologies, based in Hyderabad. Katherine has 8 years of experience working with Roadmapping, User Research and SQL. Before that, Katherine worked at Saffron Fintech as a Product Manager.",2026-10-12,
+B-1287,Tanvi George,george.tanvi@example.com,062701-70380,Bengaluru,Orbitron Logistics,Sr. Big Data Engineer,"Tanvi George
+Location: Bengaluru
+
+SUMMARY
+Senior Big Data Engineer with 17 years of experience.
+
+EXPERIENCE
+Senior Big Data Engineer, Orbitron Logistics (2024 - present)",2026-10-11,
+B-1294,Ritika Nair,ritika.nair@example.com,096822-71151,Mumbai,Bluepeak Technologies,Software Engineer,"Ritika Nair is a Software Engineer at Bluepeak Technologies. Ritika has 4 years of experience. Before that, Ritika worked at Mapleleaf Infotech Ltd as a Software Engineer II. Reach me at ritika.nair@example.com",2026-09-30,
+B-1288,Suresh Malhotra,suresh.m@example.com,(+91) 754 569 7518,Calcutta,Saffron Fintech Pvt Ltd,Staff ETL Developer,"This candidate is a Senior ETL Developer at Saffron Fintech, based in Kolkata. Core skills include SQL, Hadoop and Airflow. Originally from Pune.",2026-11-27,
+B-1243,Suresh Nair,suresh.n@example.com,(+91) 712 203 0456,Hyderabad,Zenith Cloudworks,Sr Java Engineer,"Suresh Nair is a Senior SDE at Zenith Cloudworks. Core skills include Microservices, Python, AWS, MySQL and Node.js. Ph: 7122030456 Led the migration of a legacy reporting system.",2025-07-01,
+B-1205,Rvai Das,ravi_das@example.com,+91 85455 03583,Bombay,Nimbus Analytics Pvt Ltd,Head of Product,"RAVI DAS
+Location: Mumbai, Maharashtra
+
+SUMMARY
+Group Product Manager with 9 years of experience in User Research, A/B Testing.
+
+EXPERIENCE
+Group Product Manager, Nimbus Analytics Pvt Ltd (2023 - present)
+
+SKILLS
+User Research, A/B Testing",2026-07-25,
+B-1296,,siddharth.g@example.com,(+91) 979 297 3439,Ahmedabad,Lattice Payments,Staff Mobile Engineer,"SIDDHARTH GUPTA
+Location: Ahmedabad
+
+SUMMARY
+Mobile Engineer (Team Lead) with 16 years of experience in Flutter, Firebase, Kotlin.
+
+EXPERIENCE
+Mobile Engineer (Team Lead), Lattice Payments (2024 - present)
+
+SKILLS
+Flutter, Firebase, Kotlin",2026-09-12,
+B-1057,Amit Menon,amit.menon@example.com,(+91) 803 342 6977,Gurugram,Pinecrest,Senior Site Reliability Engineer,"Amit Menon
+Location: Gurugram
+
+SUMMARY
+Junior Site Reliability Engineer with 0 years of experience in Ansible, Jenkins, Linux.
+
+EXPERIENCE
+Junior Site Reliability Engineer, Pinecrest Software Services (2022 - present)
+
+SKILLS
+Ansible, Jenkins, Linux",2025-02-03,
+B-1206,Suresh Kapoor,suresh_kapoor@example.com,+91-8165850813,,Pinecrest Software Services,Team Lead - Sales,"Suresh Kapoor
+Location: Hyderabad
+
+SUMMARY
+Sales Lead with 12 years of experience in Excel, CRM, Negotiation.
+
+EXPERIENCE
+Sales Lead, Pinecrest Software Services (2026 - present)
+
+SKILLS
+Excel, CRM, Negotiation",2026-07-27,
+B-1158,William Iyer,wiyer@example.com,+91 98259 10132,Delhi,,Tech Lead,"  William   Iyer 
+Location: New Delhi
+
+SUMMARY
+Professional with 9 years of experience in Angular, React, CSS.
+
+EXPERIENCE
+Cobalt Systems (2025 - present)
+Frontend Engineer, Mapleleaf Infotech Ltd (2022 - 2025)
+
+SKILLS
+Angular, React, CSS, Redux, JavaScript",2026-10-11,
+B-1232,,lakshmi.s@example.com,+91-8281708749,Kochi,Kestrel Logistics,Sr. Backend Developer,"Lux Sharma
+Location: Kochi
+
+SUMMARY
+Senior SDE with 8 years of experience in Microservices, PostgreSQL, Go.
+
+EXPERIENCE
+Senior SDE, Kestrel Logistics Tech (2023 - present)
+Sr Backend Developer, Helix Retail (2020 - 2023)
+
+SKILLS
+Microservices, PostgreSQL, Go
+Originally from Noida.",2024-05-27,
+B-1253,Ayesha Qureshi,ayesha.qureshi@example.com,(+91) 869 972 3084,Hyderabad,Saffron Fintech,Sr. Data Scientist,"Ayesha Qureshi
+Location: Hyd
+
+SUMMARY
+Professional with 7 years of experience in Python, TensorFlow, Statistics.
+
+EXPERIENCE
+Saffron Fintech (2026 - present)
+Senior Data Scientist, Zenith Cloud (2024 - 2026)
+
+SKILLS
+Python, TensorFlow, Statistics, NLP, SQL
+Reach me at ayesha.qureshi@example.com",2026-08-17,
+B-1092,Gaurav George,gaurav.g@example.com,+91 81930 77022,"Bangalore, Karnataka",Vayu Mobility,Senior Data Engineer,"Gaurav George
+Location: Bengaluru
+
+SUMMARY
+Senior Data Engineer in Spark, Python, Airflow.
+
+EXPERIENCE
+Senior Data Engineer (2019 - present)
+
+SKILLS
+Spark, Python, Airflow
+Contact: gaurav.g@example.com / (+91) 819 307 7022
+Open to relocating to Chennai.",2023-12-12,
+B-1268,Robert D'Souza,rdsouza@example.com,091088-69663,Ahmedabad,Vayu Mobility Pvt Ltd,Staff DevOps Engineer,"Robert D'Souza is a Staff DevOps Engineer at Vayu Mobility, based in Ahmedabad. Core skills include AWS, Jenkins, Terraform and GCP. Ph: 9108869663",2026-11-27,
+B-1289,Radhkia Agarwal,agarwal.radhika@example.com,+91 87268 44824,,Tessellate Software,Business Development Executive,"Radhika Agarwal
+Location: Gurugram
+
+SUMMARY
+Account Manager with 6 years of experience in Excel, CRM, Cold Calling.
+
+EXPERIENCE
+Account Manager, Tessellate Software (2023 - present)
+Sales Trainee, Bluepeak Tech (2019 - 2023)
+
+SKILLS
+Excel, CRM, Cold Calling, Lead Generation, Negotiation",2026-08-15,
+B-1108,Nandini Kapoor,nandini.k@example.com,+91 97342 52369,Hyderabad,Bluepeak Technologies,Sales Executive,"NANDINI KAPOOR
+Location: Hyderabad
+
+SUMMARY
+Business Development Executive with 4 years of experience in Cold Calling, Lead Generation, Excel.
+
+EXPERIENCE
+Business Development Executive, Bluepeak Technologies (2023 - present)
+Lead Generation Executive, Quantiva Consulting (2019 - 2023)
+
+SKILLS
+Cold Calling, Lead Generation, Excel
+Contact: nandini.k@example.com / (+91) 973 425 2369",2025-01-08,
+B-1237,Arjun Patel,arjun.p@example.com,8108592603,Remote,Helix Retail Tech,Staff Java Engineer,"Arjun Patel
+Location: Remote (India)
+
+SUMMARY
+Professional in Microservices, REST APIs, Java.
+
+EXPERIENCE
+ShopHelix (2022 - present)
+
+SKILLS
+Microservices, REST APIs, Java, Docker",2026-08-02,
+B-1005,Rahul Naidu,rahul_naidu@example.com,,Chennai,,Junior Data Scientist,"Location: Chennai
+
+SUMMARY
+Trainee Data Scientist with 0 years of experience in Pandas, TensorFlow, Statistics.
+
+EXPERIENCE
+Trainee Data Scientist (2019 - present)
+
+SKILLS
+Pandas, TensorFlow, Statistics
+Originally from Noida.",2023-06-08,
+B-1033,Tanvi Khan,,098908-77201,Hyderabad,Indigo Byte Solutions,Data Scientist (Team Lead),"TANVI KHAN
+Location: Hyderabad
+
+SUMMARY
+Professional with 19 years of experience.
+
+EXPERIENCE
+Indigo Byte Solutions (2024 - present)",2026-09-06,
+B-1291,Amit Deshpande,amit_deshpande@example.com,+91 87369 13807,Mumbai,Riverstone Health Tech,Senior Big Data Engineer,"Aimt Deshpande
+Location: Mumbai
+
+SUMMARY
+Big Data Engineer III with 7 years of experience.
+
+EXPERIENCE
+Big Data Engineer III (2025 - present)
+Sr Big Data Engineer, IndigoByte (2021 - 2025)",2026-08-16,
+B-1278,Sameer Menon,menon.sameer@example.com,,Bengaluru,Zenith Cloudworks,Senior React Developer,"Sameer Menon
+Location: Bengaluru
+
+SUMMARY
+Professional with 5 years of experience.
+
+EXPERIENCE
+Zenith Cloudworks (2023 - present)
+Ph: 7320705791",2025-02-22,
+B-1172,Karthik Pillai,kpillai@example.com,(+91) 859 759 9118,Chennai,Pinecrest Software Services,DevOps Engineer,"Karthik Pillai is a DevOps Engineer, based in Chennai. Karthik has 5 years of experience working with Linux, Prometheus, Jenkins and Kubernetes. Before that, Karthik worked at Kestrel as a DevOps Engineer II.",2026-11-20,
+B-1169,Manish D'Souza,mdsouza@example.com,+91-6168022025,"Mumbai, Maharashtra",Riverstone Health Tech,Android Developer III,"Manish D'Souza
+Location: Mumbai
+
+SUMMARY
+Senior Android Developer in Flutter, Kotlin, Firebase.
+
+EXPERIENCE
+Senior Android Developer, Riverstone Health Tech (2025 - present)
+
+SKILLS
+Flutter, Kotlin, Firebase
+Did my engineering in Jaipur.",2026-10-11,
+B-1032,,,,,,,,2026-09-25,True
+B-1292,Harsh Pillai,hpillai@example.com,+91 75825 21147,Bengaluru,Quantiva Consulting,Android Developer III,"Mrs. Harsh Pillai
+Location: Bengaluru
+
+SUMMARY
+Android Developer III with 6 years of experience in Kotlin, Firebase.
+
+EXPERIENCE
+Android Developer III, QUANTIVA CONSULTING (2025 - present)
+
+SKILLS
+Kotlin, Firebase",2026-10-24,
+B-1280,Harsh Shetty,shetty.harsh@example.com,6757251919,Hyderabad,Cobalt Systems,Principal DevOps Engineer,"HARSH SHETTY
+Location: Hyderabad
+
+SUMMARY
+Tech Lead in Prometheus, Ansible, AWS.
+
+EXPERIENCE
+Tech Lead, Cobalt Systems (2021 - present)
+
+SKILLS
+Prometheus, Ansible, AWS, GCP
+Contact: harsh.shetty@example.com / (+91) 675 725 1919",2023-12-25,
+B-1025,Elizabeth Venkataraman,elizabethvenkataraman@example.com,9053805799,Madras,Helix Retail Tech,Tech Lead,"Joined helix retail tech in 2026 and currently work as a Staff Java Engineer. Living in Chennai. Total experience: 20 years. Tools I use daily: AWS, Kafka, REST APIs.",2026-10-10,
+B-1146,Sameer Menon,smenon@example.com,+91 73207 05791,bangalore,Zenith Clothworks,Senior React Developer,"Location: Bengaluru
+
+SUMMARY
+Senior React Developer with 7 years of experience in TypeScript, Redux.
+
+EXPERIENCE
+Senior React Developer (2026 - present)
+
+SKILLS
+TypeScript, Redux
+Ph: (+91) 732 070 5791",2026-10-01,
+B-1065,"George, Gaurav",gaurav.g@example.com,+91 81930 77022,Bengaluru,Arcadia Data Systems,Data Engineer II,"Gaurav M. George
+Location: Bangalore
+
+SUMMARY
+Data Engineer (Team Lead) in Hadoop, Snowflake, Scala.
+
+EXPERIENCE
+Data Engineer (Team Lead) (2025 - present)
+
+SKILLS
+Hadoop, Snowflake, Scala, Python, Airflow
+Ph: +91-8193077022
+Open to relocating to Noida.",2026-10-20,
+B-1076,,,,,,,,2026-10-07,True
+B-1290,Faisal Hegde,fhegde@example.com,7263792938,Bengaluru,Maple Leaf Infotech,ETL Developer,"Hegde, Faisal
+
+SUMMARY
+Professional with 5 years of experience in Python, AWS Glue.
+
+EXPERIENCE
+Mapleleaf Infotech (2025 - present)
+ETL Developer, Pinecrest (2023 - 2025)
+
+SKILLS
+Python, AWS Glue",2026-11-29,
+B-1143,Divya Patel,patel.divya@example.com,+91 89743 18119,Hyderabad,Indigo Byte Solutions,Lead Software Engineer,"DIVYA PATEL
+
+SUMMARY
+Tech Lead.
+
+EXPERIENCE
+Tech Lead, Indigo Byte Solutions (2026 - present)
+Lead Software Engineer, Bluepeak Technologies (2023 - 2026)
+Reach me at patel.divya@example.com",2026-11-21,
+B-1295,Deepak Khan,,+91 91450 52727,Delhi NCR,Nimbus Analytics,Tech Lead,"Deepak Khan
+Location: Delhi
+
+SUMMARY
+Principal Data Scientist with 7 years of experience in Python, NLP, SQL.
+
+EXPERIENCE
+Principal Data Scientist, Nimbus Analytics (2024 - present)
+Data Scientist, Kestrel (2022 - 2024)
+
+SKILLS
+Python, NLP, SQL, Statistics, Pandas
+Contact: deepakkhan@example.com / +91 91450 52727",2026-11-16,
+B-1281,,,,,,,,2026-10-04,True
+B-1266,ananya gupta,ananyagupta@example.com,(+91) 980 239 5792,Bengaluru,Lattice,Senior SDE (Java),"Ananya Gupta
+Location: Bengaluru
+
+SUMMARY
+Professional with 10 years of experience in MySQL, Redis, Hibernate.
+
+EXPERIENCE
+Lattice Payments (2026 - present)
+Sr Java Developer, Orbitron Logistics (2023 - 2026)
+
+SKILLS
+MySQL, Redis, Hibernate, Go
+Originally from Kolkata.",2026-10-26,
+B-1184,Robert D'Souza,rdsouza@example.com,9108869663,Amdavad,Vayu Mobility Pvt Ltd,Staff DevOps Engineer,"Robert D'Souza
+Location: Ahmedabad
+
+SUMMARY
+DevOps Engineer (Team Lead) in Terraform, Jenkins, AWS.
+
+EXPERIENCE
+DevOps Engineer (Team Lead) (2025 - present)
+
+SKILLS
+Terraform, Jenkins, AWS, Kubernetes, Linux",2026-10-10,
+B-1106,Aniruddha Hegde,aniruddha.hegde@example.com,+91 75368 98011,Chennai,Mapleleaf Infotech,Sr. Android Developer,"Aniruddha Hegde
+Location: Chennai
+
+SUMMARY
+Sr Android Developer with 8 years of experience in React Native, Kotlin, Java.
+
+EXPERIENCE
+Sr Android Developer, Mapleleaf Infotech (2026 - present)
+
+SKILLS
+React Native, Kotlin, Java, Swift",2026-07-24,
+B-1123,harsh pillai,hpillai@example.com,075825-21147,"Bengaluru, KA",Quantiva Consulting,Sr Android Developer,"
+SUMMARY
+Sr. Android Developer with 6 years of experience.
+
+EXPERIENCE
+Sr. Android Developer (2025 - present)
+Android Developer II, Bluepeak Technologies (2023 - 2025)",2026-07-04,
+B-1252,Venkatesh Deshpande,venkatesh.deshpande@example.com,065013-85475,Hyderabad,Monsoon Games,Senior Backend Engineer,Venkatesh Deshpande is a Principal Backend Engineer at Monsoon Games. Venkatesh has 4 years of experience working with Node.js and MySQL. Reach me at venkatesh.deshpande@example.com,2023-07-18,
+B-1031,Daniel Pillai,daniel_pillai697@example.com,7541665888,Madras,Mapleleaf Infotech,,"Currently working as a Team Lead - Sales. Living in Chennai. Total experience: 17 years. Tools I use daily: Excel, Lead Generation, CRM.",2026-09-19,
+B-1293,Karthik D'Souza,karthik_dsouza@example.com,8610763895,Hyderabad,Helix Retail Tech,Business Development Associate,"KARTHIK D'SOUZA
+Location: Hyderabad
+
+SUMMARY
+Lead Generation Executive with 2 years of experience in Excel, Cold Calling.
+
+EXPERIENCE
+Lead Generation Executive, ShopHelix (2023 - present)
+
+SKILLS
+Excel, Cold Calling
+Did my engineering in Ahmedabad.",2026-07-15,
+B-1246,"Chatterjee, Radhika",radhika.c@example.com,+91 94864 64345,Chennai,nimbus analytics,,"Radhika Chatterjee
+Location: Chennai
+
+SUMMARY
+Principal ML Engineer with 8 years of experience in Statistics, SQL.
+
+EXPERIENCE
+Principal ML Engineer, Nimbus Analytics (2024 - present)
+
+SKILLS
+Statistics, SQL",2026-11-14,
+B-1023,Aditya Mathew,aditya.mathew@example.com,+91 75132 22873,"Bangalore, Karnataka",Mapleleaf Infotech,Lead Data Engineer,Aditya Mathew here. Started my career at Tessellate Software as a Sr. Data Engineer. Joined Mapleleaf Infotech in 2026 and currently work as an Associate. Living in Bengaluru.,2026-11-02,

@@ -1,0 +1,10 @@
+# only what the pipeline steps import (the project's requirements.txt also has fastapi, mcp, pytest: not
+# needed to run steps, and they could upgrade packages Airflow itself depends on)
+python-dotenv
+psycopg[binary]
+boto3            # minio
+pyarrow          # staging parquet files
+rapidfuzz        # matching
+phonenumbers     # clean / normalize
+scikit-learn     # resolve: training the matcher
+sentence-transformers   # embed: local model (torch comes from the CPU index, see Dockerfile)

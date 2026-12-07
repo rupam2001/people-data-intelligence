@@ -1,0 +1,48 @@
+# postgres (with pgvector) + minio for raw files. optional: airflow (profile "airflow")
+# the compose project name the existing containers and volumes were created under (before the folder was renamed).
+# remove this line to start a fresh stack named after the folder (new, empty volumes).
+name: hiresenseai_assignment
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: pdi
+      POSTGRES_PASSWORD: pdi
+      POSTGRES_DB: pdi
+    ports:
+      - "5433:5432"   # 5432 is used by another local postgres
+    volumes:
+      - ./sql/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql
+      - pgdata:/var/lib/postgresql/data
+
+  minio:
+    image: minio/minio
+    command: server /data --console-address ":9001"
+    ports:
+      - "9100:9000"   # 9000 is used by something else on my laptop
+      - "9101:9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+
+  # the pipeline in Airflow (optional): docker compose up -d airflow  -> http://localhost:8080
+  # runs the same step commands as python -m src.run (airflow/dags/pdi_pipeline.py). see docs/AIRFLOW.md
+  airflow:
+    build: ./airflow
+    image: people-data-intelligence-airflow:3.0.0
+    profiles: ["airflow"]          # plain "docker compose up -d" still starts only db + minio
+    entrypoint: ["bash", "/opt/people-data-intelligence/airflow/start.sh"]
+    env_file: ./airflow/airflow.env
+    ports:
+      - "127.0.0.1:8080:8080"      # UI on this machine only
+    volumes:
+      - .:/opt/people-data-intelligence           # the project: code, config.toml, .env, synthetic_data, the DAG
+      - ./airflow/logs:/opt/airflow/logs
+      - hf-cache:/opt/airflow/hf-cache   # the embedding model, downloaded once
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # LM Studio on this machine
+    depends_on: [db, minio]
+
+volumes:
+  pgdata:
+  hf-cache:

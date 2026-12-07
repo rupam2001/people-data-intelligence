@@ -1,0 +1,526 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Schema Crawler</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #fff; --line: #e3e6eb; --text: #1d2330; --muted: #6b7280;
+    --blue: #2563eb; --green: #16a34a; --amber: #d97706; --red: #dc2626; --gray: #9ca3af;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: var(--text); background: var(--bg); }
+  header { display: flex; align-items: center; gap: 16px; padding: 10px 20px; background: #111827; color: #fff; }
+  header h1 { font-size: 16px; margin: 0; font-weight: 600; }
+  .health { display: flex; gap: 14px; font-size: 12px; color: #d1d5db; margin-left: auto; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; background: var(--gray); }
+  .dot.ok { background: #22c55e; } .dot.bad { background: #ef4444; }
+  button { font: inherit; border: 1px solid var(--line); background: #fff; border-radius: 6px; padding: 5px 11px; cursor: pointer; }
+  button:hover { border-color: #b8bec9; }
+  button.primary { background: var(--blue); border-color: var(--blue); color: #fff; }
+  button.danger { color: var(--red); }
+  button.small { padding: 2px 7px; font-size: 12px; }
+  button:disabled { opacity: .5; cursor: default; }
+  .layout { display: grid; grid-template-columns: 290px 1fr; height: calc(100vh - 48px); }
+  aside { border-right: 1px solid var(--line); background: var(--card); overflow-y: auto; }
+  aside h2, main h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 16px 16px 8px; }
+  .ds { padding: 10px 16px; border-bottom: 1px solid var(--line); cursor: pointer; }
+  .ds:hover { background: #f3f4f6; } .ds.active { background: #eef2ff; border-left: 3px solid var(--blue); padding-left: 13px; }
+  .ds .name { font-weight: 600; word-break: break-all; }
+  .ds .meta { font-size: 12px; color: var(--muted); margin-top: 3px; display: flex; gap: 6px; flex-wrap: wrap; }
+  main { overflow-y: auto; padding: 0 22px 260px; }
+  .bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 16px 0; }
+  .bar .title { font-size: 18px; font-weight: 600; margin-right: auto; word-break: break-all; }
+  .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 14px; }
+  .tab { padding: 7px 14px; cursor: pointer; border-bottom: 2px solid transparent; color: var(--muted); }
+  .tab.active { color: var(--text); border-color: var(--blue); font-weight: 600; }
+  .pill { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12px; background: #eef0f3; white-space: nowrap; }
+  .pill.accepted { background: #dcfce7; color: #166534; } .pill.approved { background: #dbeafe; color: #1e40af; }
+  .pill.needs_review { background: #fef3c7; color: #92400e; } .pill.rejected { background: #fee2e2; color: #991b1b; }
+  .pill.staged { background: #fef3c7; color: #92400e; } .pill.new { background: #e0e7ff; color: #3730a3; }
+  .pill.changed { background: #ffedd5; color: #9a3412; }
+  .notice { background: #fffbeb; border: 1px solid #fcd34d; padding: 10px 14px; border-radius: 8px; margin-bottom: 14px; display: flex; gap: 10px; align-items: center; }
+  .notice .grow { flex: 1; }
+  .sources { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+  .src { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; font-size: 12px; color: var(--muted); }
+  .src b { color: var(--text); font-size: 13px; }
+  .filters { display: flex; gap: 12px; align-items: center; margin-bottom: 10px; font-size: 13px; }
+  input[type=text], input[type=number], select { font: inherit; padding: 4px 7px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+  table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; margin-bottom: 18px; }
+  th { text-align: left; font-size: 12px; color: var(--muted); font-weight: 600; background: #fafbfc; padding: 7px 10px; border-bottom: 1px solid var(--line); }
+  td { padding: 7px 10px; border-bottom: 1px solid #f0f1f4; vertical-align: top; }
+  tr:last-child td { border-bottom: none; }
+  tr.group td { background: #f3f4f6; font-weight: 600; }
+  .col { font-family: ui-monospace, Menlo, monospace; font-size: 13px; }
+  .ex { font-size: 12px; color: var(--muted); max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .conf { width: 70px; height: 6px; background: #eef0f3; border-radius: 3px; display: inline-block; vertical-align: middle; margin-right: 6px; }
+  .conf i { display: block; height: 100%; border-radius: 3px; }
+  .flags { font-size: 11px; color: var(--muted); }
+  .flags span { display: inline-block; background: #f3f4f6; border-radius: 4px; padding: 0 5px; margin: 1px 2px 1px 0; }
+  .flags span.warn { background: #fef3c7; color: #92400e; }
+  .by { font-size: 11px; color: var(--blue); }
+  .rel { display: grid; grid-template-columns: 170px 1fr; gap: 6px 14px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 14px; }
+  .rel .f { font-weight: 600; font-family: ui-monospace, Menlo, monospace; font-size: 13px; padding-top: 2px; }
+  .chip { display: inline-block; border-radius: 12px; padding: 2px 10px; font-size: 12px; margin: 0 6px 4px 0; font-family: ui-monospace, Menlo, monospace; }
+  .empty { color: var(--muted); padding: 40px; text-align: center; }
+  #console { position: fixed; left: 0; right: 0; bottom: 0; background: #0b1020; color: #d1d5db; height: 230px; display: flex; flex-direction: column; border-top: 2px solid #1f2937; }
+  #console.min { height: 34px; }
+  #console .head { display: flex; align-items: center; gap: 10px; padding: 6px 14px; background: #111827; font-size: 12px; }
+  #console .head code { color: #93c5fd; flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  #console pre { margin: 0; padding: 8px 14px; overflow-y: auto; flex: 1; font: 12px/1.45 ui-monospace, Menlo, monospace; white-space: pre-wrap; }
+  #console button { background: transparent; color: #d1d5db; border-color: #374151; }
+  .st-running { color: #fbbf24; } .st-done { color: #4ade80; } .st-failed { color: #f87171; }
+  dialog { border: none; border-radius: 10px; padding: 0; width: 560px; box-shadow: 0 20px 50px rgba(0,0,0,.25); }
+  dialog::backdrop { background: rgba(0,0,0,.35); }
+  .dlg { padding: 18px 20px; }
+  .dlg h3 { margin: 0 0 14px; }
+  .row { display: grid; grid-template-columns: 130px 1fr; gap: 8px; align-items: center; margin-bottom: 10px; }
+  .row label { color: var(--muted); font-size: 13px; }
+  .row input[type=text], .row select { width: 100%; }
+  .cmd { background: #0b1020; color: #93c5fd; padding: 9px 12px; border-radius: 6px; font: 12px ui-monospace, Menlo, monospace; word-break: break-all; margin: 12px 0; }
+  .hint { font-size: 12px; color: var(--muted); }
+  .seg button { border-radius: 0; margin-left: -1px; }
+  .seg button:first-child { border-radius: 6px 0 0 6px; } .seg button:last-child { border-radius: 0 6px 6px 0; }
+  .seg button.on { background: #111827; color: #fff; border-color: #111827; }
+  tr.e-chg td { background: #fffbeb; } tr.e-new td { background: #f0fdf4; } tr.e-del td { background: #fef2f2; text-decoration: line-through; color: var(--muted); }
+  tr.e-del td:last-child { text-decoration: none; }
+  table.edit td { vertical-align: middle; } table.edit input[type=text] { min-width: 160px; }
+  tr.sample-row > td { background: #f8fafc; padding: 0; }
+  .sample { padding: 12px 16px 10px 46px; border-left: 3px solid var(--blue); }
+  .sample-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+  .sample-body { display: grid; grid-template-columns: 3fr 2fr; gap: 20px; }
+  .sample ol { margin: 4px 0; padding-left: 36px; max-height: 260px; overflow-y: auto; font: 12px/1.6 ui-monospace, Menlo, monospace; }
+  .sample ol li { word-break: break-word; }
+  table.top { border: none; margin: 4px 0; font-size: 12px; } table.top td { padding: 2px 8px; border: none; }
+  table.top td.cnt { text-align: right; color: var(--muted); width: 50px; }
+  button.on-s { background: #eef2ff; border-color: var(--blue); }
+  .right { display: flex; gap: 8px; justify-content: flex-end; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Schema Crawler</h1>
+  <button class="primary" onclick="openCrawl()">+ New crawl</button>
+  <div class="health">
+    <span><i class="dot" id="db-dot"></i><span id="db-txt">postgres…</span></span>
+    <span><i class="dot" id="llm-dot"></i><span id="llm-txt">LM Studio…</span></span>
+  </div>
+</header>
+
+<div class="layout">
+  <aside>
+    <h2>Datasets</h2>
+    <div id="datasets"><div class="empty">loading…</div></div>
+  </aside>
+  <main id="main"><div class="empty">Pick a dataset on the left, or start a new crawl.</div></main>
+</div>
+
+<!-- console: shows every CLI command the UI runs -->
+<div id="console" class="min">
+  <div class="head">
+    <b>Console</b> <span id="job-status"></span> <code id="job-cmd">no command run yet</code>
+    <button class="small" onclick="toggleConsole()">show / hide</button>
+  </div>
+  <pre id="job-out"></pre>
+</div>
+
+<!-- crawl form -->
+<dialog id="crawl-dlg">
+  <div class="dlg">
+    <h3>Crawl a folder</h3>
+    <div class="row"><label>Folder</label>
+      <div><select id="f-folder"></select>
+        <input type="text" id="f-folder-custom" placeholder="…or type a path relative to the project" style="margin-top:6px"></div></div>
+    <div class="row"><label>Dataset name</label><input type="text" id="f-dataset" placeholder="default: folder name"></div>
+    <div class="row"><label>Depth <span id="f-depth-v"></span></label><input type="range" id="f-depth" min="0.05" max="1" step="0.05"></div>
+    <div class="row"><label>Batch size</label><input type="number" id="f-batch" min="1" max="200"></div>
+    <div class="row"><label>Model</label><input type="text" id="f-model"></div>
+    <div class="row"><label>Options</label>
+      <div><label><input type="checkbox" id="f-fresh"> --fresh (re-crawl, result is staged)</label><br>
+        <label><input type="checkbox" id="f-profile"> --profile-only (no LLM, nothing saved)</label></div></div>
+    <div class="cmd" id="f-cmd"></div>
+    <div class="right"><button onclick="crawlDlg.close()">Cancel</button><button class="primary" onclick="runCrawl()">Run crawl</button></div>
+  </div>
+</dialog>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+const PROVIDER_COLORS = ["#dbeafe", "#dcfce7", "#fae8ff", "#ffedd5", "#e0f2fe", "#fef9c3"];
+let S = { datasets: [], current: null, view: "committed", tab: "mappings", data: null, defaults: {},
+          filter: { provider: "", review: false, q: "" }, sel: new Set(), edits: [], samples: {}, sampleN: 20 };
+const crawlDlg = $("crawl-dlg");
+
+async function api(path, opts) {
+  const r = await fetch(path, opts);
+  const j = await r.json();
+  // 404 on an api path = the page is newer than the running server (code changed after `ui` was started)
+  if (r.status === 404 && j.error === "not found") throw new Error("the UI server doesn't know this yet - it was started before the code changed. Stop it (ctrl+c) and run `crawler.py ui` again");
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+
+// ---------------------------------------------------------------- health + datasets
+async function loadHealth() {
+  try {
+    const h = await api("/api/health");
+    S.defaults = h.defaults;
+    $("db-dot").className = "dot " + (h.db.ok ? "ok" : "bad"); $("db-txt").textContent = "postgres " + h.db.detail;
+    $("llm-dot").className = "dot " + (h.llm.ok ? "ok" : "bad"); $("llm-txt").textContent = "LLM " + h.llm.detail;
+  } catch (e) { $("db-txt").textContent = "health check failed"; }
+}
+
+async function loadDatasets() {
+  try { S.datasets = await api("/api/overview"); }
+  catch (e) { $("datasets").innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+  if (!S.datasets.length) { $("datasets").innerHTML = `<div class="empty">No datasets yet.<br>Start with “New crawl”.</div>`; return; }
+  $("datasets").innerHTML = S.datasets.map((d) => `
+    <div class="ds ${d.dataset === S.current ? "active" : ""}" onclick="selectDataset('${esc(d.dataset)}')">
+      <div class="name">${esc(d.dataset)}</div>
+      <div class="meta">
+        <span>${d.providers} providers · ${d.columns} columns</span>
+        ${d.needs_review ? `<span class="pill needs_review">${d.needs_review} review</span>` : ""}
+        ${d.approved ? `<span class="pill approved">${d.approved} approved</span>` : ""}
+        ${d.staged_run ? `<span class="pill staged">staged run ${d.staged_run}</span>` : ""}
+      </div>
+    </div>`).join("");
+}
+
+async function selectDataset(name, view) {
+  S.current = name; S.view = view || "committed"; S.filter.provider = "";
+  history.replaceState(null, "", "#" + encodeURIComponent(name) + (S.view === "staged" ? "/staged" : ""));
+  await loadDatasets();
+  await loadDataset();
+}
+
+async function loadDataset() {
+  if (!S.current) return;
+  try { S.data = await api(`/api/dataset?name=${encodeURIComponent(S.current)}${S.view === "staged" ? "&staged=1" : ""}`); }
+  catch (e) { $("main").innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+  if (S.view === "staged" && !S.data.run_id) { S.view = "committed"; return loadDataset(); }
+  S.sel = new Set(); buildEdits();
+  for (const k in S.samples) if (S.samples[k].view !== S.view) delete S.samples[k];
+  if (S.tab === "runs") S.runs = await api(`/api/runs?dataset=${encodeURIComponent(S.current)}`);
+  render();
+}
+
+// ---------------------------------------------------------------- main panel
+function render() {
+  const d = S.data, staged = S.view === "staged";
+  const providers = [...new Set(d.rows.map((r) => r.provider))];
+  const colorOf = (p) => PROVIDER_COLORS[Object.keys(d.sources).concat(providers).indexOf(p) % PROVIDER_COLORS.length];
+  let h = `<div class="bar"><div class="title">${esc(d.dataset)}</div>
+    <span class="seg"><button class="${!staged ? "on" : ""}" onclick="selectDataset('${esc(d.dataset)}','committed')">Committed</button><button
+      class="${staged ? "on" : ""}" onclick="selectDataset('${esc(d.dataset)}','staged')" ${!d.staged_run ? "disabled title='nothing staged'" : ""}>Staged${d.staged_run ? " (run " + d.staged_run + ")" : ""}</button></span>
+    <button onclick="openCrawl('${esc(d.dataset)}', true)">Re-crawl (--fresh)</button>
+    <button onclick="runCmd(['export', '${esc(d.dataset)}'])">Export JSON</button></div>`;
+
+  if (staged) h += `<div class="notice"><div class="grow"><b>Staged run ${d.run_id}</b> — not live yet. The last column compares each mapping with what is committed now. Edits here change the staged run only.</div>
+    <button class="primary" onclick="confirmRun('Commit staged run ${d.run_id}? It replaces the committed mapping.', ['commit','${esc(d.dataset)}'])">Commit</button>
+    <button class="danger" onclick="confirmRun('Discard staged run ${d.run_id}?', ['discard','${esc(d.dataset)}'])">Discard</button></div>`;
+  else if (d.staged_run) h += `<div class="notice"><div class="grow">There is a staged run (${d.staged_run}) waiting for review.</div>
+    <button onclick="selectDataset('${esc(d.dataset)}','staged')">Review staged run</button></div>`;
+
+  h += `<div class="sources">` + Object.entries(d.sources).sort().map(([p, s]) => `<div class="src" style="border-left:4px solid ${colorOf(p)}">
+      <b>${esc(p)}</b><br>${(s.files || []).map(esc).join(", ")}<br>${s.rows} rows · ${s.bad_rows} bad rows</div>`).join("") + `</div>`;
+
+  h += `<div class="tabs">${[["mappings", "Mappings"], ["edit", "Edit table"], ["relations", "Relations"], ["runs", "Runs"]].map(([t, label]) =>
+      `<div class="tab ${S.tab === t ? "active" : ""}" onclick="setTab('${t}')">${label}</div>`).join("")}</div>`;
+
+  if (S.tab === "mappings") h += renderMappings(d, providers, staged);
+  if (S.tab === "edit") h += renderEdit(d, providers, staged);
+  if (S.tab === "relations") h += renderRelations(d, colorOf);
+  if (S.tab === "runs") h += renderRuns();
+  $("main").innerHTML = h;
+}
+
+function renderMappings(d, providers, staged) {
+  const f = S.filter;
+  let h = `<div class="filters">
+    <select onchange="S.filter.provider=this.value;render()"><option value="">all providers</option>
+      ${providers.map((p) => `<option ${p === f.provider ? "selected" : ""}>${esc(p)}</option>`).join("")}</select>
+    <label><input type="checkbox" ${f.review ? "checked" : ""} onchange="S.filter.review=this.checked;render()"> needs review only</label>
+    <input type="text" placeholder="search column / target" value="${esc(f.q)}" oninput="S.filter.q=this.value;renderTableOnly()" id="q">
+    <span style="margin-left:auto"></span>
+    <button id="sel-btn" onclick="approveSelected()" disabled>Approve selected (0)</button>
+    <button class="primary" onclick="approveAll()">Approve all${f.provider ? " in " + esc(f.provider) : ""}</button>
+  </div><div id="tbl">${mappingTable(d, staged)}</div>`;
+  return h;
+}
+
+function renderTableOnly() { $("tbl").innerHTML = mappingTable(S.data, S.view === "staged"); }
+
+function mappingTable(d, staged) {
+  const f = S.filter, q = f.q.toLowerCase();
+  const rows = d.rows.filter((r) => (!f.provider || r.provider === f.provider) && (!f.review || r.status === "needs_review")
+    && (!q || r.source_column.toLowerCase().includes(q) || String(r.target_field).toLowerCase().includes(q)));
+  if (!rows.length) return `<div class="empty">nothing matches</div>`;
+  const allSel = rows.length && rows.every((r) => S.sel.has(r.provider + "/" + r.source_column));
+  let h = `<table><tr><th style="width:28px"><input type="checkbox" title="select all" ${allSel ? "checked" : ""} onchange="selectAll(this.checked)"></th><th>Column</th><th>Sample values</th><th>Target field</th><th>Confidence</th><th>Status</th>
+    <th>${staged ? "vs committed" : "Flags"}</th><th></th></tr>`;
+  let last = null;
+  S.visible = rows;
+  rows.forEach((r, i) => {
+    if (r.provider !== last) { last = r.provider; h += `<tr class="group"><td colspan="8">${esc(r.provider)}</td></tr>`; }
+    const p = r.profile || {};
+    const conf = Number(r.confidence || 0), color = conf >= 0.85 ? "var(--green)" : conf >= 0.7 ? "var(--amber)" : "var(--red)";
+    const opts = ["null", ...d.canonical_fields].map((t) =>
+      `<option value="${t}" ${String(r.target_field ?? "null") === t ? "selected" : ""}>${t === "null" ? "— none (irrelevant)" : t}</option>`).join("");
+    const flags = (r.flags || []).filter((x) => !x.startsWith("alternative_name_of"))
+      .map((x) => `<span class="${/value_check|duplicate|low_conf/.test(x) ? "warn" : ""}">${esc(x)}</span>`).join("");
+    let diff = "";
+    if (staged) {
+      if (r.current_status == null) diff = `<span class="pill new">new</span>`;
+      else if (r.current_target === r.target_field) diff = `<span class="pill">same</span> <span class="hint">${esc(r.current_status)}</span>`;
+      else diff = `<span class="pill changed">changed</span> <span class="hint">was ${esc(r.current_target ?? "none")} (${esc(r.current_status)})</span>`;
+    }
+    const key = r.provider + "/" + r.source_column;
+    h += `<tr title="${esc(r.reason)}">
+      <td><input type="checkbox" ${S.sel.has(key) ? "checked" : ""} onchange="toggleSel(${i}, this.checked)"></td>
+      <td><span class="col">${esc(r.source_column)}</span><div class="hint">${esc(p.type || "")}${p.null_pct != null ? " · " + p.null_pct + "% null" : ""}</div></td>
+      <td><div class="ex">${(p.examples || []).map(esc).join(" · ")}</div></td>
+      <td><select onchange="setRow(${i}, ['--target', this.value])">${opts}</select></td>
+      <td><span class="conf"><i style="width:${conf * 100}%;background:${color}"></i></span>${conf.toFixed(2)}</td>
+      <td><span class="pill ${esc(r.status)}">${esc(r.status)}</span>${r.updated_by !== "crawler" ? `<div class="by">edited by ${esc(r.updated_by)}</div>` : ""}</td>
+      <td class="flags">${staged ? diff : flags}</td>
+      <td style="white-space:nowrap">
+        <button class="small ${S.samples[key] ? "on-s" : ""}" title="load sample data from the source file" onclick="toggleSample(${i})">sample</button>
+        <button class="small" title="approve" onclick="setRow(${i}, ['--status', 'approved'])">✓</button>
+        <button class="small" title="reject" onclick="setRow(${i}, ['--status', 'rejected'])">✗</button></td></tr>`;
+    if (S.samples[key]) h += `<tr class="sample-row"><td colspan="8">${samplePanel(i, S.samples[key])}</td></tr>`;
+  });
+  return h + `</table><div class="hint">Hover a row to see the model's reason. Changing a target or clicking ✓ / ✗ runs <code>crawler.py set …</code>; the approve buttons run <code>crawler.py approve …</code>. “Approve all” skips columns you rejected.</div>`;
+}
+
+// row edits -> crawler.py set <dataset> <provider> <column> ... [--staged]
+function setRow(i, extra) {
+  const r = S.visible[i];
+  runCmd(["set", S.data.dataset, r.provider, r.source_column, ...extra, ...(S.view === "staged" ? ["--staged"] : [])]);
+}
+
+// ---------------------------------------------------------------- sample data for one column (crawler.py sample)
+async function toggleSample(i, keepOpen) {
+  const r = S.visible[i], key = r.provider + "/" + r.source_column;
+  if (S.samples[key] && !keepOpen) { delete S.samples[key]; return renderTableOnly(); }
+  S.samples[key] = { loading: true, view: S.view };
+  renderTableOnly();
+  const q = new URLSearchParams({ dataset: S.data.dataset, provider: r.provider, column: r.source_column, n: S.sampleN });
+  if (S.view === "staged") q.set("staged", "1");
+  try { S.samples[key] = { ...(await api("/api/sample?" + q)), view: S.view }; }
+  catch (e) { S.samples[key] = { error: e.message, view: S.view }; }
+  renderTableOnly();
+}
+function samplePanel(i, s) {
+  if (s.loading) return `<div class="sample"><span class="hint">loading sample from the source files…</span></div>`;
+  if (s.error) return `<div class="sample"><b style="color:var(--red)">couldn't load sample:</b> ${esc(s.error)}</div>`;
+  const ns = [10, 20, 50, 100].map((n) => `<option ${n === S.sampleN ? "selected" : ""}>${n}</option>`).join("");
+  return `<div class="sample">
+    <div class="sample-head"><b>${esc(s.provider)}.${esc(s.column)}</b>
+      <span class="hint">${s.rows} rows · ${s.null_pct}% empty · ${s.distinct} distinct · type ${esc(s.type)} · from ${s.files.map(esc).join(", ")}</span>
+      <span style="margin-left:auto"></span>
+      <label class="hint">show <select onchange="S.sampleN=Number(this.value);toggleSample(${i}, true)">${ns}</select></label>
+      <button class="small" onclick="toggleSample(${i}, true)">shuffle</button>
+      <button class="small" onclick="toggleSample(${i})">close</button></div>
+    <div class="sample-body">
+      <div><div class="hint">${s.values.length} random values</div><ol>${s.values.map((v) => `<li>${esc(v)}</li>`).join("")}</ol></div>
+      <div><div class="hint">most common</div><table class="top">${s.top.map(([v, c]) =>
+        `<tr><td class="cnt">${c}</td><td>${esc(v)}</td></tr>`).join("")}</table></div>
+    </div>
+    <div class="hint"><code>$ ${esc(s.cmd)}</code></div></div>`;
+}
+
+// ---------------------------------------------------------------- bulk approve
+function toggleSel(i, on) {
+  const r = S.visible[i], key = r.provider + "/" + r.source_column;
+  on ? S.sel.add(key) : S.sel.delete(key);
+  updateSelBtn();
+}
+function selectAll(on) {
+  S.visible.forEach((r) => { const k = r.provider + "/" + r.source_column; on ? S.sel.add(k) : S.sel.delete(k); });
+  renderTableOnly(); updateSelBtn();
+}
+function updateSelBtn() { const b = $("sel-btn"); if (b) { b.textContent = `Approve selected (${S.sel.size})`; b.disabled = !S.sel.size; } }
+function stagedFlag() { return S.view === "staged" ? ["--staged"] : []; }
+function approveSelected() {
+  if (!S.sel.size) return;
+  runCmd(["approve", S.data.dataset, ...[...S.sel].flatMap((k) => ["--column", k]), ...stagedFlag()]);
+}
+function approveAll() {
+  const p = S.filter.provider;
+  if (!confirm(`Approve every mapping${p ? " of " + p : ""} in the ${S.view} view? Rejected columns are skipped.`)) return;
+  runCmd(["approve", S.data.dataset, ...(p ? ["--provider", p] : []), ...stagedFlag()]);
+}
+
+// ---------------------------------------------------------------- edit table (add / change / remove)
+function buildEdits() {
+  S.edits = (S.data?.rows || []).map((r) => ({ provider: r.provider, column: r.source_column, target: r.target_field ?? "null",
+    status: r.status, note: r.reason || "", orig: { target: r.target_field ?? "null", status: r.status, note: r.reason || "" } }));
+}
+function editChanges() {
+  const ds = S.data.dataset, cmds = [];
+  for (const e of S.edits) {
+    if (e.isNew) {
+      if (e.deleted || !e.column.trim()) continue;
+      cmds.push(["add", ds, e.provider, e.column.trim(), "--target", e.target, "--status", e.status, ...(e.note ? ["--note", e.note] : []), ...stagedFlag()]);
+    } else if (e.deleted) {
+      cmds.push(["remove", ds, e.provider, e.column, ...stagedFlag()]);
+    } else {
+      const a = [];
+      if (e.target !== e.orig.target) a.push("--target", e.target);
+      if (e.status !== e.orig.status) a.push("--status", e.status);
+      if (e.note !== e.orig.note) a.push("--note", e.note);
+      if (a.length) cmds.push(["set", ds, e.provider, e.column, ...a, ...stagedFlag()]);
+    }
+  }
+  return cmds;
+}
+function updateEditCount() {
+  const n = editChanges().length, b = $("save-btn");
+  if (b) { b.textContent = `Save changes (${n})`; b.disabled = !n; }
+  S.edits.forEach((e, i) => { const row = $("er-" + i); if (row) row.className = editRowClass(e); });
+}
+function editRowClass(e) {
+  if (e.deleted) return "e-del";
+  if (e.isNew) return "e-new";
+  return e.target !== e.orig.target || e.status !== e.orig.status || e.note !== e.orig.note ? "e-chg" : "";
+}
+function renderEdit(d, providers, staged) {
+  const provs = [...new Set([...Object.keys(d.sources), ...providers])].sort();
+  const sel = (opts, val, on) => `<select onchange="${on}">${opts.map(([v, l]) => `<option value="${esc(v)}" ${String(val) === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>`;
+  const targets = [["null", "— none (irrelevant)"], ...d.canonical_fields.map((t) => [t, t])];
+  const statuses = d.statuses.map((t) => [t, t]);
+  let h = `<div class="filters"><span class="hint">Edit cells, then save. ${staged ? "Changes go to the <b>staged run</b>." : "Changes go to the <b>committed</b> mapping."}
+      Removing a column you just want ignored? Set its target to “none” instead.</span><span style="margin-left:auto"></span>
+    <button onclick="addEditRow()">+ Add mapping</button>
+    <button onclick="buildEdits();render()">Reset</button>
+    <button class="primary" id="save-btn" onclick="saveEdits()" disabled>Save changes (0)</button></div>
+    <table class="edit"><tr><th>Provider</th><th>Column</th><th>Target field</th><th>Status</th><th>Note</th><th></th></tr>`;
+  S.edits.forEach((e, i) => {
+    h += `<tr id="er-${i}" class="${editRowClass(e)}">
+      <td>${e.isNew ? sel(provs.map((p) => [p, p]), e.provider, `S.edits[${i}].provider=this.value;updateEditCount()`) : `<span class="col">${esc(e.provider)}</span>`}</td>
+      <td>${e.isNew ? `<input type="text" placeholder="column name" value="${esc(e.column)}" oninput="S.edits[${i}].column=this.value;updateEditCount()">` : `<span class="col">${esc(e.column)}</span>`}</td>
+      <td>${sel(targets, e.target, `S.edits[${i}].target=this.value;updateEditCount()`)}</td>
+      <td>${sel(statuses, e.status, `S.edits[${i}].status=this.value;updateEditCount()`)}</td>
+      <td><input type="text" style="width:100%" value="${esc(e.note)}" oninput="S.edits[${i}].note=this.value;updateEditCount()"></td>
+      <td><button class="small ${e.deleted ? "" : "danger"}" title="${e.deleted ? "undo remove" : "remove"}" onclick="S.edits[${i}].deleted=!S.edits[${i}].deleted;render()">${e.deleted ? "undo" : "remove"}</button></td></tr>`;
+  });
+  setTimeout(updateEditCount);
+  return h + `</table><div class="hint">Yellow = changed, green = new, red = will be removed. Save runs <code>crawler.py set / add / remove</code> for each change.</div>`;
+}
+function addEditRow() {
+  const provs = Object.keys(S.data.sources).sort();
+  S.edits.push({ isNew: true, provider: S.filter.provider || provs[0], column: "", target: "null", status: "approved", note: "", orig: {} });
+  render();
+  const inputs = document.querySelectorAll("table.edit input[type=text]");
+  inputs[inputs.length - 2]?.focus();
+}
+function saveEdits() {
+  const cmds = editChanges();
+  if (!cmds.length) return;
+  const preview = cmds.map((c) => "• " + c.slice(0, 4).join(" ") + " " + c.slice(4).join(" ")).join("\n");
+  if (!confirm(`Run ${cmds.length} command(s)?\n\n${preview}`)) return;
+  runJob({ batch: cmds });
+}
+
+function renderRelations(d, colorOf) {
+  const rel = Object.entries(d.relations);
+  if (!rel.length) return `<div class="empty">no relations</div>`;
+  return `<div class="rel">` + rel.map(([field, cols]) => `<div class="f">${esc(field)}</div><div>${cols.map((c) =>
+    `<span class="chip" style="background:${colorOf(c.split(".")[0])}">${esc(c)}</span>`).join("")}</div>`).join("") +
+    `</div><p class="hint">Columns in the same row mean the same thing across files (rejected mappings are left out).</p>`;
+}
+
+function renderRuns() {
+  const runs = S.runs || [];
+  if (!runs.length) return `<div class="empty">no runs</div>`;
+  return `<table><tr><th>Run</th><th>Status</th><th>Model</th><th>Depth</th><th>Batch</th><th>LLM calls</th><th>Tokens (in / out)</th><th>Time</th><th>Created</th></tr>` +
+    runs.map((r) => { const u = r.usage || {}; return `<tr><td>${r.run_id}</td><td><span class="pill ${r.status === "staged" ? "staged" : ""}">${esc(r.status)}</span></td>
+      <td>${esc(r.model)}</td><td>${r.depth}</td><td>${r.batch_size}</td><td>${u.llm_calls ?? "-"}</td>
+      <td>${u.prompt_tokens ?? "-"} / ${u.completion_tokens ?? "-"}</td><td>${u.seconds ? u.seconds + "s" : "-"}</td>
+      <td>${esc(String(r.created_at).slice(0, 16))}</td></tr>`; }).join("") + `</table>`;
+}
+
+async function setTab(t) {
+  S.tab = t;
+  if (t === "runs") S.runs = await api(`/api/runs?dataset=${encodeURIComponent(S.current)}`);
+  render();
+}
+
+// ---------------------------------------------------------------- running commands
+let polling = null;
+function runCmd(args, onDone) { return runJob({ args }, onDone); }
+async function runJob(body, onDone) {
+  const args = body.args || body.batch[0];
+  let job;
+  try { job = await api("/api/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }); }
+  catch (e) { alert(e.message); return; }
+  $("job-cmd").textContent = "$ " + job.cmd; $("job-out").textContent = "";
+  $("job-status").className = "st-running"; $("job-status").textContent = "● running";
+  if (args[0] === "crawl" || args[0] === "export") $("console").classList.remove("min");
+  let offset = 0;
+  clearInterval(polling);
+  polling = setInterval(async () => {
+    const j = await api(`/api/jobs/${job.id}?offset=${offset}`);
+    if (j.lines.length) { $("job-out").textContent += j.lines.join("\n") + "\n"; $("job-out").scrollTop = 1e9; }
+    offset = j.next;
+    if (j.status !== "running") {
+      clearInterval(polling);
+      $("job-status").className = "st-" + j.status; $("job-status").textContent = j.status === "done" ? "● done" : "● failed (exit " + j.exit_code + ")";
+      if (j.status === "failed") $("console").classList.remove("min");
+      await loadDatasets();
+      if (onDone) await onDone(j); else if (S.current) await loadDataset();
+    }
+  }, 700);
+}
+
+function confirmRun(msg, args) { if (confirm(msg)) runCmd(args, () => selectDataset(S.current, "committed")); }
+function toggleConsole() { $("console").classList.toggle("min"); }
+
+// ---------------------------------------------------------------- crawl form
+function crawlArgs() {
+  const folder = $("f-folder-custom").value.trim() || $("f-folder").value;
+  const a = ["crawl", folder];
+  if ($("f-dataset").value.trim()) a.push("--dataset", $("f-dataset").value.trim());
+  if (Number($("f-depth").value) !== S.defaults.depth) a.push("--depth", $("f-depth").value);
+  if (Number($("f-batch").value) !== S.defaults.batch_size) a.push("--batch-size", $("f-batch").value);
+  if ($("f-model").value.trim() && $("f-model").value.trim() !== S.defaults.model) a.push("--model", $("f-model").value.trim());
+  if ($("f-fresh").checked) a.push("--fresh");
+  if ($("f-profile").checked) a.push("--profile-only");
+  return a;
+}
+function updatePreview() {
+  $("f-depth-v").textContent = Number($("f-depth").value).toFixed(2);
+  $("f-cmd").textContent = "$ python src/crawler/crawler.py " + crawlArgs().map((x) => /\s/.test(x) ? `'${x}'` : x).join(" ");
+}
+async function openCrawl(dataset, fresh) {
+  const folders = await api("/api/folders");
+  $("f-folder").innerHTML = folders.map((f) => `<option>${esc(f)}</option>`).join("");
+  const guess = dataset && folders.find((f) => f.endsWith("/" + dataset));
+  if (guess) $("f-folder").value = guess;
+  $("f-folder-custom").value = ""; $("f-dataset").value = dataset && !guess ? dataset : "";
+  $("f-depth").value = S.defaults.depth ?? 0.1; $("f-batch").value = S.defaults.batch_size ?? 20; $("f-model").value = S.defaults.model ?? "";
+  $("f-fresh").checked = !!fresh; $("f-profile").checked = false;
+  updatePreview(); crawlDlg.showModal();
+}
+function runCrawl() {
+  const args = crawlArgs();
+  if (!args[1]) return alert("pick a folder");
+  crawlDlg.close();
+  const name = $("f-dataset").value.trim() || args[1].replace(/\/+$/, "").split("/").pop();
+  runCmd(args, async () => { if (!$("f-profile").checked) await selectDataset(name, $("f-fresh").checked ? "staged" : "committed"); });
+}
+["f-folder", "f-folder-custom", "f-dataset", "f-depth", "f-batch", "f-model", "f-fresh", "f-profile"]
+  .forEach((id) => $(id).addEventListener("input", updatePreview));
+
+// ---------------------------------------------------------------- start
+loadHealth();
+if (location.hash.length > 1) {  // #dataset or #dataset/staged -> open it directly (bookmarkable)
+  const [name, view, tab] = decodeURIComponent(location.hash.slice(1)).split("/");
+  if (tab) S.tab = tab;
+  selectDataset(name, view);
+} else loadDatasets();
+setInterval(loadHealth, 15000);
+</script>
+</body>
+</html>
